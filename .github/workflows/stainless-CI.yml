@@ -74,6 +74,46 @@ jobs:
       # The VCs proven valid by the latest run of the pull request, or else of
       # main, are not proven again (see the `cache` input)
       cache: vc
+      # for main, if it reuses the run (see save-cache)
+      upload-cache: ${{ github.event_name == 'pull_request' }}
+
+  # A push to main that reuses the run of its pull request runs no tests, and so
+  # saves no cache. It saves the caches of that run instead, which only that
+  # pull request could see, so that the next pull requests start from them.
+  save-cache:
+    name: Save the caches of the reused run (shard ${{ matrix.shard }})
+    needs: previous
+    if: needs.previous.result == 'success' && needs.previous.outputs.run-id != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    permissions:
+      actions: read
+    strategy:
+      matrix:
+        shard: [1, 2]
+    steps:
+    - name: Download the cache of the reused run
+      uses: actions/download-artifact@v7
+      with:
+        name: test-cache-${{ matrix.shard }}
+        path: ${{ runner.temp }}/test-cache
+        run-id: ${{ needs.previous.outputs.run-id }}
+        github-token: ${{ github.token }}
+    - name: Read its key
+      id: key
+      run: |
+        key=$(cat "$RUNNER_TEMP/test-cache/cache-key")
+        rm "$RUNNER_TEMP/test-cache/cache-key"
+        [[ "$key" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::Unexpected cache key '$key'"; exit 1; }
+        echo "key=$key" >> "$GITHUB_OUTPUT"
+    - name: Save it to main's cache
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ runner.temp }}/test-cache
+        # The tree of main is the one that the pull request tested, so the key
+        # of its cache holds for main
+        key: ${{ steps.key.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   # Preserve the check required by branch protection. Require a fresh pass or
   # a passing PR run verified for the tree that reached main.

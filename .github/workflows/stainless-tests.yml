@@ -39,6 +39,13 @@ on:
           branch, and saves its own.
         type: string
         default: ''
+      upload-cache:
+        description: >
+          Also upload each shard's cache as the artifact `test-cache-<shard>`,
+          with its key in the file `cache-key`, so that another run can save it
+          to its own branch's cache (as Stainless CI does on main)
+        type: boolean
+        default: false
     outputs:
       stainless-sha:
         description: The Stainless commit that was tested
@@ -249,6 +256,21 @@ jobs:
       with:
         path: ${{ steps.cache.outputs.dir }}
         key: ${{ steps.cache.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+    - name: Name the cache to upload
+      if: ${{ !cancelled() && inputs.cache != '' && inputs.upload-cache }}
+      run: echo "$KEY" > "$CACHE_DIR/cache-key"
+      env:
+        KEY: ${{ steps.cache.outputs.key }}
+        CACHE_DIR: ${{ steps.cache.outputs.dir }}
+    - name: Upload the cache
+      if: ${{ !cancelled() && inputs.cache != '' && inputs.upload-cache }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: test-cache-${{ matrix.shard }}
+        path: ${{ steps.cache.outputs.dir }}
+        # as long as the record of a passing run, which main looks for
+        retention-days: 30
+        include-hidden-files: true
     - name: Slowest tests
       # In the log and the job summary, to see which tests hold up the shard
       if: ${{ !cancelled() }}
