@@ -17,10 +17,10 @@ class AdtSpecialization(override val s: Trees, override val t: Trees)
     symbols.getClass(id).parents.map(ct => root(ct.id)).headOption.getOrElse(id)
   }
 
-  private def isCandidate(id: Identifier)(using symbols: s.Symbols): Boolean = {
+  private def isCandidate(id: Identifier)(using context: TransformerContext): Boolean = {
     import s._
+    given symbols: s.Symbols = context.symbols
     val cd = symbols.getClass(id)
-    def placeholders = symbols.classes.values.count(_.flags contains IsPlaceholder)
 
     cd.parents match {
       case Nil =>
@@ -28,8 +28,7 @@ class AdtSpecialization(override val s: Trees, override val t: Trees)
           val cs = cd.children
           (cd.parents.size <= 1) &&
           (cd.typeMembers.isEmpty) &&
-          // An unknown subclass may extend other open classes, which sorts can't express (see `TypeEncoding`)
-          !((cd.flags contains IsPlaceholder) && placeholders > 1) &&
+          !((cd.flags contains IsPlaceholder) && context.keepsPlaceholders) &&
           (cs forall rec) &&
           (cd.parents forall (_.tps == cd.typeArgs)) &&
           ((cd.flags contains IsAbstract) || cs.isEmpty) &&
@@ -55,8 +54,8 @@ class AdtSpecialization(override val s: Trees, override val t: Trees)
     classes.filterNot(_.flags contains s.IsAbstract).map(_.id)
   }
 
-  private def isCaseObject(id: Identifier)(using symbols: s.Symbols): Boolean =
-    isCandidate(id) && (symbols.getClass(id).flags contains s.IsCaseObject)
+  private def isCaseObject(id: Identifier)(using context: TransformerContext): Boolean =
+    isCandidate(id) && (context.symbols.getClass(id).flags contains s.IsCaseObject)
 
   private val caseObject = new utils.ConcurrentCached[Identifier, Identifier](_.freshen)
   private val unapplyID = new utils.ConcurrentCached[Identifier, Identifier](_.freshen)
@@ -66,6 +65,73 @@ class AdtSpecialization(override val s: Trees, override val t: Trees)
   protected final class TransformerContext(override val s: self.s.type, override val t: self.t.type)
                                           (using val symbols: s.Symbols) extends oo.ConcreteTreeTransformer(s, t) {
     protected given givenContext: TransformerContext = this
+
+    /** Whether the hierarchies with a placeholder stay classes rather than sorts. An unknown subclass may extend
+     *  open classes of several hierarchies, which sorts can't express (see `TypeEncoding`). The program only
+     *  sees it when it tests or casts a value to a class of such a hierarchy from outside the hierarchy: from
+     *  `Any`, from a type parameter or from a class of another hierarchy. Otherwise, these hierarchies are
+     *  sorts, as they were before unknown objects. That matters, as the classes of a hierarchy sort erase their
+     *  type arguments to `Object`, which then boxes the sorts of their values: a sort that isn't strictly
+     *  positive in a type parameter, such as one with a field `(C, C) => Boolean`, makes `Object` ill-formed. */
+    lazy val keepsPlaceholders: Boolean = {
+      val placeholderRoots = symbols.classes.values.collect {
+        case cd if cd.flags contains s.IsPlaceholder => root(cd.id)
+      }.toSet
+
+      def inHierarchy(tpe: s.Type, r: Identifier): Boolean = tpe match {
+        case s.ClassType(id, _) => symbols.lookupClass(id).exists(cd => root(cd.id) == r)
+        case s.RefinementType(vd, _) => inHierarchy(vd.tpe, r)
+        case s.AnnotatedType(tpe, _) => inHierarchy(tpe, r)
+        case _ => false
+      }
+
+      // Whether a value of type `tpe` is tested or cast to `target` from outside the hierarchy of `target`
+      def crosses(tpe: s.Type, target: s.Type): Boolean = target match {
+        case s.ClassType(id, _) if symbols.lookupClass(id).isDefined =>
+          placeholderRoots(root(id)) && !inHierarchy(tpe, root(id))
+        case _ => false
+      }
+
+      def unrefined(tpe: s.Type): s.Type = tpe match {
+        case s.RefinementType(vd, _) => unrefined(vd.tpe)
+        case s.AnnotatedType(tpe, _) => unrefined(tpe)
+        case _ => tpe
+      }
+
+      // The sub-patterns of patterns that don't tell their types are matched against `Any`
+      def crossesIn(pat: s.Pattern, tpe: s.Type): Boolean = pat match {
+        case s.InstanceOfPattern(_, target) => crosses(tpe, target)
+        case s.ClassPattern(_, ct, subs) =>
+          crosses(tpe, ct) || (subs zip ct.tcd.fields).exists((p, vd) => crossesIn(p, vd.tpe))
+        case s.ADTPattern(_, id, tps, subs) =>
+          (subs zip symbols.getConstructor(id, tps).fields).exists((p, vd) => crossesIn(p, vd.tpe))
+        case s.TuplePattern(_, subs) => unrefined(tpe) match {
+          case s.TupleType(tps) if tps.size == subs.size => (subs zip tps).exists((p, tp) => crossesIn(p, tp))
+          case _ => subs.exists(crossesIn(_, s.AnyType()))
+        }
+        case _ => pat.subPatterns.exists(crossesIn(_, s.AnyType()))
+      }
+
+      var crossed = false
+      val traverser = new s.ConcreteOOSelfTreeTraverser {
+        override def traverse(e: s.Expr): Unit = {
+          e match {
+            case s.IsInstanceOf(x, tpe) if crosses(x.getType, tpe) => crossed = true
+            case s.AsInstanceOf(x, tpe) if crosses(x.getType, tpe) => crossed = true
+            case s.MatchExpr(x, cases) if cases.exists(c => crossesIn(c.pattern, x.getType)) => crossed = true
+            case s.Passes(x, _, cases) if cases.exists(c => crossesIn(c.pattern, x.getType)) => crossed = true
+            case _ =>
+          }
+          if (!crossed) super.traverse(e)
+        }
+      }
+
+      placeholderRoots.size > 1 && {
+        symbols.functions.values.foreach(fd => if (!crossed) traverser.traverse(fd))
+        symbols.classes.values.foreach(cd => if (!crossed) cd.fields.foreach(traverser.traverse))
+        crossed
+      }
+    }
 
     override def transform(flag: s.Flag): t.Flag = flag match {
       case s.ClassParamInit(cid) if isCandidate(cid) => t.ClassParamInit(constructorID(cid))
@@ -121,8 +187,10 @@ class AdtSpecialization(override val s: Trees, override val t: Trees)
     }
   }
 
-  private def descendantKey(id: Identifier)(using symbols: s.Symbols): CacheKey =
-    SetKey(
+  // Whether the placeholders stay classes depends on the whole program
+  private def descendantKey(id: Identifier)(using context: TransformerContext): CacheKey = {
+    given symbols: s.Symbols = context.symbols
+    ValueKey(context.keepsPlaceholders) + SetKey(
       (symbols.dependencies(id) + id)
         .flatMap(id => Set(id) ++ symbols.lookupClass(id).toSeq.flatMap { cd =>
           val rootCd = symbols.getClass(root(cd.id))
@@ -130,11 +198,12 @@ class AdtSpecialization(override val s: Trees, override val t: Trees)
           classes ++ classes.flatMap(id => symbols.getClass(id).typeMembers)
         })
     )
+  }
   // The function cache must consider the descendants of all classes on which the
   // function depends as they will determine which classes will be transformed into
   // sorts and which ones will not.
   override protected final val funCache = new ExtractionCache[s.FunDef, (FunctionResult, FunctionSummary)](
-    (fd, context) => FunctionKey(fd) + descendantKey(fd.id)(using context.symbols)
+    (fd, context) => FunctionKey(fd) + descendantKey(fd.id)(using context)
   )
 
   // If there are any input sorts in this phase, their transformation is simple
@@ -148,11 +217,11 @@ class AdtSpecialization(override val s: Trees, override val t: Trees)
     // option sort will be used by the class result, but this shouldn't be necessary
     (cd, context) =>
       val symbols = context.symbols
-      ClassKey(cd) + descendantKey(cd.id)(using symbols) + OptionSort.key(using symbols)
+      ClassKey(cd) + descendantKey(cd.id)(using context) + OptionSort.key(using symbols)
   })
 
   override protected final val typeDefCache = new ExtractionCache[s.TypeDef, (TypeDefResult, TypeDefSummary)](
-    (td, context) => TypeDefKey(td) + descendantKey(td.id)(using context.symbols)
+    (td, context) => TypeDefKey(td) + descendantKey(td.id)(using context)
   )
 
   override protected final def extractFunction(context: TransformerContext, fd: s.FunDef): (t.FunDef, Unit) = (context.transform(fd), ())
@@ -174,7 +243,7 @@ class AdtSpecialization(override val s: Trees, override val t: Trees)
 
   override protected final def extractClass(context: TransformerContext, cd: s.ClassDef): (ClassResult, Unit) = {
     import context.{t => _, s => _, given, _}
-    if (isCandidate(cd.id)) {
+    if (isCandidate(cd.id)(using context)) {
       if (cd.parents.isEmpty) {
         val sortTparams = cd.tparams map (tpd => context.transform(tpd))
         val newSort = new t.ADTSort(
@@ -198,7 +267,7 @@ class AdtSpecialization(override val s: Trees, override val t: Trees)
         val functions = (cd +: cd.descendants).flatMap { cd =>
           import t.dsl._
 
-          val objectFunction = if (isCaseObject(cd.id)) {
+          val objectFunction = if (isCaseObject(cd.id)(using context)) {
             val vd = t.ValDef.fresh("v", t.ADTType(root(cd.id), cd.typeArgs map (transform(_))).setPos(cd)).setPos(cd)
             val returnType = t.RefinementType(vd, t.IsConstructor(vd.toVariable, constructorID(cd.id)).setPos(cd)).setPos(cd)
             Some(mkFunDef(caseObject(cd.id), t.Inline, t.Derived(Some(cd.id)))()(_ => (
