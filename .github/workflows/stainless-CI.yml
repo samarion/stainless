@@ -70,6 +70,10 @@ jobs:
     needs: previous
     if: ${{ !cancelled() && (needs.previous.result != 'success' || needs.previous.outputs.run-id == '') }}
     uses: ./.github/workflows/stainless-tests.yml
+    with:
+      # The VCs proven valid by the latest run of the pull request, or else of
+      # main, are not proven again (see the `cache` input)
+      cache: vc
 
   # Preserve the check required by branch protection. Require a fresh pass or
   # a passing PR run verified for the tree that reached main.

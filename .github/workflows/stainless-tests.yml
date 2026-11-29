@@ -28,6 +28,17 @@ on:
         description: Java options added to those of the tests, such as -Dskip-slow-tests=true
         type: string
         default: ''
+      cache:
+        description: >
+          The solver results that the tests take from earlier runs (none by
+          default): `vc` for Stainless's VC cache, which skips the VCs that were
+          proven valid with the same options, or `smt` for Inox's SMT-LIB answer
+          cache, which gives back the answers of the solvers to the queries that
+          were sent the same way (see `SMTCache` in Inox). Each shard restores the
+          cache of the latest run on the same branch, or else on the default
+          branch, and saves its own.
+        type: string
+        default: ''
     outputs:
       stainless-sha:
         description: The Stainless commit that was tested
@@ -156,8 +167,88 @@ jobs:
         echo "$RUNNER_TEMP/sbt/bin" >> "$GITHUB_PATH"
     - name: Put Stainless on the PATH
       run: echo "$PWD/frontends/dotty/target/universal/stage/bin" >> "$GITHUB_PATH"
+    - name: Name the cache
+      if: inputs.cache != ''
+      id: cache
+      env:
+        CACHE: ${{ inputs.cache }}
+        SHARD: ${{ matrix.shard }}
+        # A hit of the VC cache skips the solvers, so its key covers what lies
+        # between the VCs and the answers of the solvers: Inox, Stainless's
+        # verification and solver code, and the solvers (whose versions
+        # stainless-ci.sh sets). An Inox or solver change then starts from an
+        # empty cache. The SMT-LIB answer cache keys each answer by the solver's
+        # version and command line and by the commands that it was sent.
+        VC_INPUTS: >-
+          ${{ inputs.cache == 'vc' && hashFiles('inox/build.sbt', 'inox/src/main/**',
+          'core/src/main/scala/stainless/verification/**', 'core/src/main/scala/stainless/solvers/**',
+          'stainless-ci.sh') || '' }}
+      run: |
+        case "$CACHE" in
+          vc) key="stainless-vc-cache-$SHARD-of-2-${VC_INPUTS:0:16}"; property=vc-cache ;;
+          smt) key="inox-smt-cache-$SHARD-of-2"; property=inox.smt-cache ;;
+          *) echo "::error::Unknown cache '$CACHE': expected vc or smt"; exit 1 ;;
+        esac
+        echo "key=$key" >> "$GITHUB_OUTPUT"
+        echo "dir=$RUNNER_TEMP/test-cache" >> "$GITHUB_OUTPUT"
+        echo "CACHE_OPTS=-D$property=$RUNNER_TEMP/test-cache" >> "$GITHUB_ENV"
+    - name: Restore the cache
+      if: inputs.cache != ''
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ steps.cache.outputs.dir }}
+        key: ${{ steps.cache.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: ${{ steps.cache.outputs.key }}-
+    - name: List the restored cache files
+      if: inputs.cache != ''
+      run: |
+        mkdir -p "$CACHE_DIR"
+        find "$CACHE_DIR" -type f | sort > "$RUNNER_TEMP/restored-cache-files"
+        # the VC caches are appended to, so their sizes are what tells what was added
+        find "$CACHE_DIR" -name 'vccache*' -exec cat {} + | wc -c > "$RUNNER_TEMP/restored-vc-bytes"
+        echo "Restored $(wc -l < "$RUNNER_TEMP/restored-cache-files") files, $(du -sh "$CACHE_DIR" | cut -f1)"
+      env:
+        CACHE_DIR: ${{ steps.cache.outputs.dir }}
     - name: Run tests
-      run: sbt -batch -Dtest-shard=${{ matrix.shard }}/2 -Dtest-parallelism=2 -Dtestcase-parallelism=5 it:test ${{ matrix.then }}
+      run: sbt -batch $CACHE_OPTS -Dtest-shard=${{ matrix.shard }}/2 -Dtest-parallelism=2 -Dtestcase-parallelism=5 it:test ${{ matrix.then }}
+    - name: Summarize the cache
+      # In the job summary. The SMT-LIB answer cache writes the answers that a run
+      # used, found or not, to files of its own, so that the files that were
+      # restored can go once the run wrote its own: the cache stays the size of
+      # one run's answers instead of growing with every run.
+      if: ${{ !cancelled() && inputs.cache != '' }}
+      env:
+        CACHE: ${{ inputs.cache }}
+        CACHE_DIR: ${{ steps.cache.outputs.dir }}
+      run: |
+        {
+          if [ "$CACHE" = smt ]; then
+            if [ -f "$CACHE_DIR/stats.log" ]; then
+              echo "SMT-LIB answer cache: $(cat "$CACHE_DIR/stats.log")"
+              rm "$CACHE_DIR/stats.log"
+            fi
+            if find "$CACHE_DIR" -name '*.smtcache' | sort | comm -13 "$RUNNER_TEMP/restored-cache-files" - | grep -q .; then
+              grep '\.smtcache$' "$RUNNER_TEMP/restored-cache-files" | xargs -r rm -f
+            fi
+          else
+            # 32 bytes per VC proven valid, for each set of options
+            restored=$(cat "$RUNNER_TEMP/restored-vc-bytes")
+            now=$(find "$CACHE_DIR" -name 'vccache*' -exec cat {} + | wc -c)
+            echo "VC cache: $((restored / 32)) VCs restored, $(((now - restored) / 32)) added"
+          fi
+          echo
+          echo "Saved: $(du -sh "$CACHE_DIR" | cut -f1)"
+        } | tee -a "$GITHUB_STEP_SUMMARY"
+    - name: Save the cache
+      # After a failure too: the results that the cache keeps don't depend on
+      # whether the tests passed. Caches saved by a pull request are only
+      # visible to the runs of that pull request, and those of the default
+      # branch to all.
+      if: ${{ !cancelled() && inputs.cache != '' }}
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ steps.cache.outputs.dir }}
+        key: ${{ steps.cache.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
     - name: Slowest tests
       # In the log and the job summary, to see which tests hold up the shard
       if: ${{ !cancelled() }}
