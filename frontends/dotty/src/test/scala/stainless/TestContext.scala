@@ -11,14 +11,38 @@ object TestContext {
    * Create a context for testing purposes.
    *
    * Unless explicitely present in [[options]], the returned
-   * context is set to use no VC cache.
+   * context is set to use no VC cache, or with `-Dvc-cache=DIR`, the cache
+   * of the directory `DIR` (see [[vcCacheDir]]).
    */
   def apply(options: Options): inox.Context = {
     val newOptions =
       if ((options.findOption(optVCCache)).isDefined) options
-      else options + OptionValue(optVCCache)(false)
+      else vcCacheDir(options) match {
+        case Some(dir) => options + OptionValue(optVCCache)(true) + OptionValue(utils.Caches.optCacheDir)(dir)
+        case None => options + OptionValue(optVCCache)(false)
+      }
     inox.TestContext(newOptions)
   }
+
+  private def vcCacheRoot: Option[String] = sys.props.get("vc-cache").filter(_.nonEmpty)
+
+  /** Whether the tests run with `-Dvc-cache=DIR`, see [[vcCacheDir]]. */
+  def vcCacheEnabled: Boolean = vcCacheRoot.isDefined
+
+  /**
+   * With `-Dvc-cache=DIR`, the directory of the VC cache of the tests run with
+   * [[options]]: a subdirectory of `DIR` named by the hash of the options, as the
+   * cache keys only depend on the VCs, so that a VC proven with some options
+   * (another solver, say) isn't taken as proven with others.
+   */
+  def vcCacheDir(options: Options): Option[java.io.File] =
+    vcCacheRoot.map { root =>
+      val described = options.options
+        .filterNot(o => o.optionDef == inox.Main.optFiles || o.optionDef == utils.Caches.optCacheDir)
+        .map(_.toString).sorted.mkString("\n")
+      val digest = java.security.MessageDigest.getInstance("SHA-256").digest(described.getBytes("UTF-8"))
+      new java.io.File(root, java.util.HexFormat.of().formatHex(digest).take(16))
+    }
 
   /**
    * Use for debug purposes.

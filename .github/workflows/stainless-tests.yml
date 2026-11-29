@@ -1,0 +1,267 @@
+name: Stainless tests
+
+# Builds Stainless once and runs its unit, integration and sbt plugin tests in
+# two shards on GitHub-hosted runners (4 cores, 16 GB). Called by Stainless CI,
+# and by Inox's CI to test Stainless against an Inox change.
+on:
+  workflow_call:
+    inputs:
+      stainless-repository:
+        description: The Stainless repository to test (default the calling one)
+        type: string
+        default: ''
+      stainless-ref:
+        description: The Stainless commit or branch to test (default that of the event)
+        type: string
+        default: ''
+      inox-artifact:
+        description: >
+          An artifact of this run holding `inox.tar`, an Inox source tree to use
+          instead of the inox submodule
+        type: string
+        default: ''
+      skip-benchmarks:
+        description: Globs of the benchmarks to remove, relative to frontends/benchmarks, one per line
+        type: string
+        default: ''
+      java-opts:
+        description: Java options added to those of the tests, such as -Dskip-slow-tests=true
+        type: string
+        default: ''
+      cache:
+        description: >
+          The solver results that the tests take from earlier runs (none by
+          default): `vc` for Stainless's VC cache, which skips the VCs that were
+          proven valid with the same options, or `smt` for Inox's SMT-LIB answer
+          cache, which gives back the answers of the solvers to the queries that
+          were sent the same way (see `SMTCache` in Inox). Each shard restores the
+          cache of the latest run on the same branch, or else on the default
+          branch, and saves its own.
+        type: string
+        default: ''
+    outputs:
+      stainless-sha:
+        description: The Stainless commit that was tested
+        value: ${{ jobs.build.outputs.sha }}
+
+env:
+  JAVA_OPTS: >-
+    -Dsbt.io.implicit.relative.glob.conversion=allow -Xss512M -Xms1024M -Xmx10G
+    -XX:MaxMetaspaceSize=2G -XX:+UseCodeCacheFlushing -XX:ReservedCodeCacheSize=768M
+    -XX:+UseCompactObjectHeaders ${{ inputs.java-opts }}
+
+jobs:
+  # Builds Stainless with the classes of its tests once, and hands the build to
+  # the shards, which would otherwise each spend about 3 minutes compiling it.
+  build:
+    name: Build Stainless
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+      with:
+        repository: ${{ inputs.stainless-repository || github.repository }}
+        ref: ${{ inputs.stainless-ref }}
+        submodules: recursive
+    - id: sha
+      run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+    - name: Download the Inox to test
+      if: inputs.inox-artifact != ''
+      uses: actions/download-artifact@v7
+      with:
+        name: ${{ inputs.inox-artifact }}
+        path: ${{ runner.temp }}/inox
+    - name: Use it instead of the inox submodule
+      if: inputs.inox-artifact != ''
+      run: rm -rf inox && mkdir inox && tar -xf "$RUNNER_TEMP/inox/inox.tar" -C inox
+    - name: Remove the skipped benchmarks
+      if: inputs.skip-benchmarks != ''
+      working-directory: frontends/benchmarks
+      env:
+        BENCHMARKS: ${{ inputs.skip-benchmarks }}
+      run: |
+        shopt -s nullglob
+        while read -r glob; do
+          [ -n "$glob" ] || continue
+          matches=($glob)
+          if [ "${#matches[@]}" -eq 0 ]; then
+            echo "::warning::The skipped benchmarks '$glob' match nothing."
+          else
+            rm -rfv "${matches[@]}"
+          fi
+        done <<< "$BENCHMARKS"
+    - name: Setup JDK
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: 25
+        cache: sbt
+    - name: Install sbt
+      run: |
+        wget -q https://github.com/sbt/sbt/releases/download/v1.10.1/sbt-1.10.1.tgz -O - | tar xz -C "$RUNNER_TEMP"
+        echo "$RUNNER_TEMP/sbt/bin" >> "$GITHUB_PATH"
+    - name: Build and Package
+      # The package, as stainless-ci.sh --build-only makes it, and the classes of the tests
+      run: sbt -batch sbtVersion Universal/stage test:compile it:compile
+    - name: Archive the build
+      # tar keeps the modification times, so sbt finds nothing to recompile.
+      run: tar -I 'zstd -T0' -cf "$RUNNER_TEMP/stainless-build.tar.zst" .
+    - name: Upload the build
+      uses: actions/upload-artifact@v7
+      with:
+        name: stainless-build
+        path: ${{ runner.temp }}/stainless-build.tar.zst
+        compression-level: 0
+        retention-days: 1
+
+  # The tests take about 30 minutes on a 4-core runner when run one suite at a
+  # time, and 19 when run two at a time, so two shards make a run about 15
+  # minutes long, build included. Their budgets bound the solvers' work rather
+  # than their time, so the tests can share the cores. -Dtest-shard splits the
+  # tests of every integration suite between the shards by the hash of their
+  # names (see Sharded.scala). The unit and sbt plugin tests, about 4 minutes,
+  # run in the last shard.
+  tests:
+    needs: build
+    name: tests (shard ${{ matrix.shard }} of 2)
+    runs-on: ubuntu-latest
+    # A shard takes about 12 minutes. Without this limit, a test that hangs
+    # keeps a runner busy until GitHub cancels the job, after 6 hours.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 1
+          - shard: 2
+            then: test scripted
+    steps:
+    - name: Download the build
+      uses: actions/download-artifact@v7
+      with:
+        name: stainless-build
+        path: ${{ runner.temp }}
+    - name: Unpack the build
+      run: tar -I zstd -xf "$RUNNER_TEMP/stainless-build.tar.zst" && rm "$RUNNER_TEMP/stainless-build.tar.zst"
+    - name: Setup JDK
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: 25
+        cache: sbt
+    - name: Install solvers
+      uses: ./.github/actions/install-solvers
+    - name: Install sbt
+      run: |
+        wget -q https://github.com/sbt/sbt/releases/download/v1.10.1/sbt-1.10.1.tgz -O - | tar xz -C "$RUNNER_TEMP"
+        echo "$RUNNER_TEMP/sbt/bin" >> "$GITHUB_PATH"
+    - name: Put Stainless on the PATH
+      run: echo "$PWD/frontends/dotty/target/universal/stage/bin" >> "$GITHUB_PATH"
+    - name: Name the cache
+      if: inputs.cache != ''
+      id: cache
+      env:
+        CACHE: ${{ inputs.cache }}
+        SHARD: ${{ matrix.shard }}
+        # A hit of the VC cache skips the solvers, so its key covers what lies
+        # between the VCs and the answers of the solvers: Inox, Stainless's
+        # verification and solver code, and the solvers (whose versions
+        # stainless-ci.sh sets). An Inox or solver change then starts from an
+        # empty cache. The SMT-LIB answer cache keys each answer by the solver's
+        # version and command line and by the commands that it was sent.
+        VC_INPUTS: >-
+          ${{ inputs.cache == 'vc' && hashFiles('inox/build.sbt', 'inox/src/main/**',
+          'core/src/main/scala/stainless/verification/**', 'core/src/main/scala/stainless/solvers/**',
+          'stainless-ci.sh') || '' }}
+      run: |
+        case "$CACHE" in
+          vc) key="stainless-vc-cache-$SHARD-of-2-${VC_INPUTS:0:16}"; property=vc-cache ;;
+          smt) key="inox-smt-cache-$SHARD-of-2"; property=inox.smt-cache ;;
+          *) echo "::error::Unknown cache '$CACHE': expected vc or smt"; exit 1 ;;
+        esac
+        echo "key=$key" >> "$GITHUB_OUTPUT"
+        echo "dir=$RUNNER_TEMP/test-cache" >> "$GITHUB_OUTPUT"
+        echo "CACHE_OPTS=-D$property=$RUNNER_TEMP/test-cache" >> "$GITHUB_ENV"
+    - name: Restore the cache
+      if: inputs.cache != ''
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ steps.cache.outputs.dir }}
+        key: ${{ steps.cache.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: ${{ steps.cache.outputs.key }}-
+    - name: List the restored cache files
+      if: inputs.cache != ''
+      run: |
+        mkdir -p "$CACHE_DIR"
+        find "$CACHE_DIR" -type f | sort > "$RUNNER_TEMP/restored-cache-files"
+        # the VC caches are appended to, so their sizes are what tells what was added
+        find "$CACHE_DIR" -name 'vccache*' -exec cat {} + | wc -c > "$RUNNER_TEMP/restored-vc-bytes"
+        echo "Restored $(wc -l < "$RUNNER_TEMP/restored-cache-files") files, $(du -sh "$CACHE_DIR" | cut -f1)"
+      env:
+        CACHE_DIR: ${{ steps.cache.outputs.dir }}
+    - name: Run tests
+      run: sbt -batch $CACHE_OPTS -Dtest-shard=${{ matrix.shard }}/2 -Dtest-parallelism=2 -Dtestcase-parallelism=5 it:test ${{ matrix.then }}
+    - name: Summarize the cache
+      # In the job summary. The SMT-LIB answer cache writes the answers that a run
+      # used, found or not, to files of its own, so that the files that were
+      # restored can go once the run wrote its own: the cache stays the size of
+      # one run's answers instead of growing with every run.
+      if: ${{ !cancelled() && inputs.cache != '' }}
+      env:
+        CACHE: ${{ inputs.cache }}
+        CACHE_DIR: ${{ steps.cache.outputs.dir }}
+      run: |
+        {
+          if [ "$CACHE" = smt ]; then
+            if [ -f "$CACHE_DIR/stats.log" ]; then
+              echo "SMT-LIB answer cache: $(cat "$CACHE_DIR/stats.log")"
+              rm "$CACHE_DIR/stats.log"
+            fi
+            if find "$CACHE_DIR" -name '*.smtcache' | sort | comm -13 "$RUNNER_TEMP/restored-cache-files" - | grep -q .; then
+              grep '\.smtcache$' "$RUNNER_TEMP/restored-cache-files" | xargs -r rm -f
+            fi
+          else
+            # 32 bytes per VC proven valid, for each set of options
+            restored=$(cat "$RUNNER_TEMP/restored-vc-bytes")
+            now=$(find "$CACHE_DIR" -name 'vccache*' -exec cat {} + | wc -c)
+            echo "VC cache: $((restored / 32)) VCs restored, $(((now - restored) / 32)) added"
+          fi
+          echo
+          echo "Saved: $(du -sh "$CACHE_DIR" | cut -f1)"
+        } | tee -a "$GITHUB_STEP_SUMMARY"
+    - name: Save the cache
+      # After a failure too: the results that the cache keeps don't depend on
+      # whether the tests passed. Caches saved by a pull request are only
+      # visible to the runs of that pull request, and those of the default
+      # branch to all.
+      if: ${{ !cancelled() && inputs.cache != '' }}
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ steps.cache.outputs.dir }}
+        key: ${{ steps.cache.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+    - name: Slowest tests
+      # In the log and the job summary, to see which tests hold up the shard
+      if: ${{ !cancelled() }}
+      run: |
+        python3 - <<'EOF' | tee -a "$GITHUB_STEP_SUMMARY"
+        import glob, os, xml.etree.ElementTree as ET
+        # sbt writes the integration tests' reports to both it-reports and test-reports
+        reports = {os.path.basename(p): p for p in glob.glob('**/target/**/TEST-*.xml', recursive=True)}
+        tests = [(float(t.get('time') or 0), 'failed' if t.find('failure') is not None or t.find('error') is not None else 'passed',
+                  f"{t.get('classname')} :: {t.get('name')}")
+                 for p in reports.values() for t in ET.parse(p).getroot().iter('testcase')]
+        print(f"{len(tests)} tests, {sum(t[0] for t in tests):.0f} s in all. The slowest:\n")
+        print("| time | status | test |\n|---:|---|---|")
+        for time, status, name in sorted(tests, reverse=True)[:25]:
+            print(f"| {time:.1f} s | {status} | {name} |")
+        EOF
+    - name: Upload the test reports
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: stainless-test-reports-${{ strategy.job-index }}
+        path: '**/target/**/TEST-*.xml'
+        if-no-files-found: ignore
