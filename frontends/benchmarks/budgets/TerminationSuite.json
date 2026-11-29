@@ -18,12 +18,6 @@
         "terminationWork": 7.5
       }
     },
-    "verification/valid/ParBalance": {
-      "smt-z3": {
-        "rlimit": 45,
-        "terminationWork": 9.0
-      }
-    },
     "verification/valid/StableSorter": {
       "smt-z3": {
         "rlimit": 5
