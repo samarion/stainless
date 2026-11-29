@@ -120,23 +120,12 @@ jobs:
       fail-fast: false
       matrix:
         shard:
-          - name: VerificationSuite (z3), unit tests
+          - name: VerificationSuite, LibrarySuite, unit tests
             run: |
-              sbt -batch -Dtestcase-parallelism=5 "it:testOnly stainless.verification.VerificationSuite -- -z solver=smt-z3"
-              sbt -batch test
-          - name: VerificationSuite (cvc5, princess), sbt plugin
+              sbt -batch -Dtest-parallelism=2 -Dtestcase-parallelism=5 "it:testOnly stainless.verification.VerificationSuite stainless.LibrarySuite" test
+          - name: Other integration tests, sbt plugin
             run: |
-              sbt -batch -Dtestcase-parallelism=5 "it:testOnly stainless.verification.VerificationSuite -- -z solver=smt-cvc5 -z solver=princess"
-              sbt -batch scripted
-          - name: TerminationSuite, ImperativeSuite
-            run: |
-              sbt -batch -Dtestcase-parallelism=5 "it:testOnly stainless.termination.TerminationSuite stainless.verification.ImperativeSuite"
-          - name: LibrarySuite
-            run: |
-              sbt -batch "it:testOnly stainless.LibrarySuite"
-          - name: Other integration tests
-            run: |
-              sbt -batch -Dtestcase-parallelism=5 "it:testOnly * -stainless.verification.VerificationSuite -stainless.termination.TerminationSuite -stainless.verification.ImperativeSuite -stainless.LibrarySuite"
+              sbt -batch -Dtest-parallelism=2 -Dtestcase-parallelism=5 "it:testOnly * -stainless.verification.VerificationSuite -stainless.LibrarySuite" scripted
     steps:
     - name: Download the build
       uses: actions/download-artifact@v7
