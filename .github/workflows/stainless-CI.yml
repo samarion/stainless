@@ -18,7 +18,7 @@ jobs:
     with:
       # The VCs proven valid by the latest run of the pull request, or else of
       # main, are not proven again (see the `cache` input)
-      cache: vc
+      cache: smt
 
   # The check that branch protection requires, named as the single job that
   # ran the tests before, so that splitting the tests needs no change to the
