@@ -45,7 +45,7 @@ jobs:
             echo
             echo '```'
             tail -n 1 "$dir/stats.log"
-            sed 's/\x1b\[[0-9;]*m//g' "run$run.log" | grep -E '^\[info\] - .*\((.*seconds|.*minute)' | sed 's/^\[info\] - *//' | sort -t'(' -k2 | tail -n 40
+            sed 's/\x1b\[[0-9;]*m//g' "run$run.log" | grep -E '^\[info\] - .*\((.*seconds|.*minute)'
             sed 's/\x1b\[[0-9;]*m//g' "run$run.log" | grep -E 'Tests: succeeded|FAILED' | head -5
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
