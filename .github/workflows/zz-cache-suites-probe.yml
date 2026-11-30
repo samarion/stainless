@@ -1,0 +1,52 @@
+# Probe only (not for merging): how much of LibrarySuite and EquivChkSuite the
+# SMT-LIB answer cache answers, running each suite twice on the same cache.
+name: Cache suites probe
+on:
+  push:
+    branches: [cache-suites-probe]
+jobs:
+  probe:
+    name: ${{ matrix.suite }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [stainless.LibrarySuite, stainless.MathLibrarySuite, stainless.equivchk.EquivChkSuite]
+    env:
+      JAVA_OPTS: -Dsbt.io.implicit.relative.glob.conversion=allow -Xss512M -Xms1024M -Xmx10G -XX:MaxMetaspaceSize=2G -XX:+UseCodeCacheFlushing -XX:ReservedCodeCacheSize=768M
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        submodules: recursive
+    - uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: 25
+        cache: sbt
+    - uses: ./.github/actions/install-solvers
+    - name: Install sbt
+      run: |
+        wget -q https://github.com/sbt/sbt/releases/download/v1.10.1/sbt-1.10.1.tgz -O - | tar xz -C "$RUNNER_TEMP"
+        echo "$RUNNER_TEMP/sbt/bin" >> "$GITHUB_PATH"
+    - name: Build
+      run: sbt -batch Universal/stage it:compile
+    - name: Run twice on one cache
+      run: |
+        echo "$PWD/frontends/dotty/target/universal/stage/bin" >> "$GITHUB_PATH"
+        export PATH="$PWD/frontends/dotty/target/universal/stage/bin:$PATH"
+        dir="$RUNNER_TEMP/smt-cache"
+        for run in 1 2; do
+          start=$(date +%s)
+          sbt -batch -Dinox.smt-cache="$dir" -Dtestcase-parallelism=5 "it:testOnly ${{ matrix.suite }}" > "run$run.log" 2>&1 || true
+          end=$(date +%s)
+          {
+            echo "### ${{ matrix.suite }}, run $run: $((end - start)) s"
+            echo
+            echo '```'
+            tail -n 1 "$dir/stats.log"
+            sed 's/\x1b\[[0-9;]*m//g' "run$run.log" | grep -E '^\[info\] - .*\((.*seconds|.*minute)' | sed 's/^\[info\] - *//' | sort -t'(' -k2 | tail -n 40
+            sed 's/\x1b\[[0-9;]*m//g' "run$run.log" | grep -E 'Tests: succeeded|FAILED' | head -5
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+        done
