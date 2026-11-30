@@ -167,6 +167,10 @@ jobs:
         ls -laS "$RUNNER_TEMP/jfr"
         for f in $(ls -S "$RUNNER_TEMP"/jfr/*.jfr | head -2); do
           java .github/scripts/JfrSummary.java "$f" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "### CPU of $(basename $f)"
+          java .github/scripts/JfrCpu.java "$f"
+          java .github/scripts/JfrThreadCpu.java "$f"
+          java .github/scripts/JfrJit.java "$f"
         done
     - name: Slowest tests
       # In the log and the job summary, to see which tests hold up the shard
