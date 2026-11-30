@@ -203,7 +203,18 @@ jobs:
       env:
         CACHE_DIR: ${{ steps.cache.outputs.dir }}
     - name: Run tests
-      run: sbt -batch $CACHE_OPTS -Dtest-shard=${{ matrix.shard }}/2 -Dtest-parallelism=2 -Dtestcase-parallelism=5 it:test ${{ matrix.then }}
+      # Probe: profile the JVMs of the tests with JFR
+      run: |
+        mkdir -p "$RUNNER_TEMP/jfr"
+        export JAVA_OPTS="$JAVA_OPTS -XX:FlightRecorderOptions:stackdepth=256 -XX:StartFlightRecording=filename=$RUNNER_TEMP/jfr/%p.jfr,settings=profile,dumponexit=true"
+        sbt -batch $CACHE_OPTS -Dtest-shard=${{ matrix.shard }}/2 -Dtest-parallelism=2 -Dtestcase-parallelism=5 it:test ${{ matrix.then }}
+    - name: Profile summary (probe)
+      if: ${{ !cancelled() }}
+      run: |
+        ls -laS "$RUNNER_TEMP/jfr"
+        for f in $(ls -S "$RUNNER_TEMP"/jfr/*.jfr | head -2); do
+          java .github/scripts/JfrSummary.java "$f" | tee -a "$GITHUB_STEP_SUMMARY"
+        done
     - name: Summarize the cache
       # In the job summary. The SMT-LIB answer cache writes the answers that a run
       # used, found or not, to files of its own, so that the files that were
