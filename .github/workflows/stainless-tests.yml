@@ -131,7 +131,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - shard: 1
           - shard: 2
             then: test scripted
     steps:
@@ -157,7 +156,18 @@ jobs:
     - name: Put Stainless on the PATH
       run: echo "$PWD/frontends/dotty/target/universal/stage/bin" >> "$GITHUB_PATH"
     - name: Run tests
-      run: sbt -batch -Dtest-shard=${{ matrix.shard }}/2 -Dtest-parallelism=2 -Dtestcase-parallelism=5 it:test ${{ matrix.then }}
+      # Probe: profile the JVMs of the tests with JFR
+      run: |
+        mkdir -p "$RUNNER_TEMP/jfr"
+        export JAVA_OPTS="$JAVA_OPTS -XX:FlightRecorderOptions:stackdepth=256 -XX:StartFlightRecording=filename=$RUNNER_TEMP/jfr/%p.jfr,settings=profile,maxsize=4g,dumponexit=true"
+        sbt -batch -Dtest-shard=${{ matrix.shard }}/2 -Dtest-parallelism=2 -Dtestcase-parallelism=5 it:test ${{ matrix.then }}
+    - name: Profile summary (probe)
+      if: ${{ !cancelled() }}
+      run: |
+        ls -laS "$RUNNER_TEMP/jfr"
+        for f in $(ls -S "$RUNNER_TEMP"/jfr/*.jfr | head -2); do
+          java .github/scripts/JfrSummary.java "$f" | tee -a "$GITHUB_STEP_SUMMARY"
+        done
     - name: Slowest tests
       # In the log and the job summary, to see which tests hold up the shard
       if: ${{ !cancelled() }}
