@@ -12,7 +12,7 @@ import stainless.utils.YesNoOnly
 import java.io.File
 import java.nio.file.{Files, Paths}
 
-abstract class AbstractLibrarySuite(opts: Seq[inox.OptionValue[?]]) extends AnyFunSuite with InputUtils with Budgeted with Sharded {
+abstract class AbstractLibrarySuite(opts: Seq[inox.OptionValue[?]]) extends AnyFunSuite with InputUtils with Budgeted {
   import ast.SymbolIdentifier
 
   protected val defaultOptions = Seq(inox.optSelectedSolvers(Set("smt-z3")))
@@ -49,13 +49,24 @@ abstract class AbstractLibrarySuite(opts: Seq[inox.OptionValue[?]]) extends AnyF
   ))
   */
 
-  private val testName = "Stainless library extraction and verification"
+  private val baseName = "Stainless library extraction and verification"
+
+  /* With `-Dtest-shard=i/n`, each shard verifies the functions whose name hashes to it, rather than
+   * a shard verifying the whole library: the suite would otherwise be one long test that the shards
+   * can't split. Each shard extracts the whole library, as the functions depend on each other. */
+  private val (part, parts) = Sharded.shard.getOrElse((1, 1))
+
+  private val testName = if parts == 1 then baseName else s"$baseName (part $part of $parts)"
+
+  private def inPart(tr: ast.Trees)(fd: tr.FunDef): Boolean =
+    Math.floorMod(scala.util.hashing.MurmurHash3.stringHash(fd.id.fullName), parts) == part - 1
 
   test(testName) {
     budgeted("library", testName, options) { extra =>
       val ctx: inox.Context = stainless.TestContext(options ++ budgetOptions("library", options) ++ extra)
       import ctx.{reporter, given}
       import verification.VerificationComponent
+      val start = System.nanoTime
       val libProgram = loadLibrary()
 
       val run = VerificationComponent.run(extraction.pipeline)
@@ -63,8 +74,11 @@ abstract class AbstractLibrarySuite(opts: Seq[inox.OptionValue[?]]) extends AnyF
       // Note: if we have an error, an exception would have been thrown
       assert(reporter.errorCount == 0, "Verification extraction had errors")
 
-      val funs = exProgram.symbols.functions.values.filter(keep(exProgram.trees)).map(_.id).toSeq
+      val funs = exProgram.symbols.functions.values
+        .filter(fd => keep(exProgram.trees)(fd) && inPart(exProgram.trees)(fd)).map(_.id).toSeq
+      val extracted = System.nanoTime
       val analysis = Await.result(run.execute(funs, exProgram.symbols, ExtractionSummary.NoSummary), Duration.Inf)
+      println(f"$suiteName $testName: extraction ${(extracted - start) / 1e9}%.1f s, verification of ${funs.size} functions ${(System.nanoTime - extracted) / 1e9}%.1f s")
       val report = analysis.toReport
       lazy val errMsg = {
         val errs = prettyInvalidVCs(analysis)
