@@ -35,7 +35,7 @@ class UserFiltering private(override val s: xt.type,
         }(fd.fullBody)
       }.map(_.id)
 
-    val userDependencies = (userIds.flatMap(symbols.dependencies) ++ userIds).toSeq
+    val userDependencies = (userIds.flatMap(symbols.dependencies) ++ userIds).toSet
     val keepGroups = context.options.findOptionOrDefault(optKeep)
 
     def hasKeepFlag(flags: Seq[xt.Flag]) =
