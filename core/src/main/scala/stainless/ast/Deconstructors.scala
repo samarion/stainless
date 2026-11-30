@@ -270,6 +270,15 @@ trait Deconstructors extends inox.ast.Deconstructors { self: Trees =>
     getDeconstructor(self).asInstanceOf[TreeDeconstructor { val s: self.type; val t: self.type }]
   }
 
+  // Building a deconstructor fills tables with an entry per tree class, which costs more than
+  // most transformations, so the transformers share one deconstructor per pair of trees.
+  private val deconstructors = new java.util.concurrent.ConcurrentHashMap[inox.ast.Trees, inox.ast.TreeDeconstructor]
+
+  /** The deconstructor from these trees to `that`, built once. */
+  def sharedDeconstructor(that: inox.ast.Trees): inox.ast.TreeDeconstructor { val s: self.type; val t: that.type } =
+    (if (that eq self) deconstructor else deconstructors.computeIfAbsent(that, getDeconstructor(_)))
+      .asInstanceOf[inox.ast.TreeDeconstructor { val s: self.type; val t: that.type }]
+
   val PatternExtractor: inox.ast.TreeExtractor {
     val s: self.type
     val t: self.type
