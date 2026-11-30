@@ -144,9 +144,15 @@ jobs:
     - name: Setup JDK
       uses: actions/setup-java@v6
       with:
-        distribution: temurin
+        distribution: semeru
         java-version: 25
         cache: sbt
+    - name: Restore the OpenJ9 shared class cache (probe)
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/.openj9-scc
+        key: openj9-scc-${{ matrix.shard }}-${{ github.run_id }}
+        restore-keys: openj9-scc-${{ matrix.shard }}-
     - name: Install solvers
       uses: ./.github/actions/install-solvers
     - name: Install sbt
@@ -156,22 +162,20 @@ jobs:
     - name: Put Stainless on the PATH
       run: echo "$PWD/frontends/dotty/target/universal/stage/bin" >> "$GITHUB_PATH"
     - name: Run tests
-      # Probe: profile the JVMs of the tests with JFR
+      # Probe: OpenJ9 with a shared class cache that keeps classes and AOT-compiled code across runs
       run: |
-        mkdir -p "$RUNNER_TEMP/jfr"
-        export JAVA_OPTS="$JAVA_OPTS -XX:FlightRecorderOptions:stackdepth=256 -XX:StartFlightRecording=filename=$RUNNER_TEMP/jfr/%p.jfr,settings=profile,maxsize=4g,dumponexit=true"
-        sbt -batch -Dtest-shard=${{ matrix.shard }}/2 -Dtest-parallelism=2 -Dtestcase-parallelism=5 it:test ${{ matrix.then }}
-    - name: Profile summary (probe)
+        java -version
+        export JAVA_OPTS="$JAVA_OPTS -Xshareclasses:name=stainless,cacheDir=$HOME/.openj9-scc,nonfatal -Xscmx2g"
+        time sbt -batch -Dtest-shard=${{ matrix.shard }}/2 -Dtest-parallelism=2 -Dtestcase-parallelism=5 it:test ${{ matrix.then }}
+    - name: Shared class cache statistics (probe)
       if: ${{ !cancelled() }}
-      run: |
-        ls -laS "$RUNNER_TEMP/jfr"
-        for f in $(ls -S "$RUNNER_TEMP"/jfr/*.jfr | head -2); do
-          java .github/scripts/JfrSummary.java "$f" | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "### CPU of $(basename $f)"
-          java .github/scripts/JfrCpu.java "$f"
-          java .github/scripts/JfrThreadCpu.java "$f"
-          java .github/scripts/JfrJit.java "$f"
-        done
+      run: java -Xshareclasses:name=stainless,cacheDir=$HOME/.openj9-scc,printStats || true
+    - name: Save the OpenJ9 shared class cache (probe)
+      if: ${{ !cancelled() }}
+      uses: actions/cache/save@v4
+      with:
+        path: ~/.openj9-scc
+        key: openj9-scc-${{ matrix.shard }}-${{ github.run_id }}
     - name: Slowest tests
       # In the log and the job summary, to see which tests hold up the shard
       if: ${{ !cancelled() }}
