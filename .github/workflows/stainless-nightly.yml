@@ -6,12 +6,14 @@ on:
 # The nightly run verifies everything with the solvers, from empty VC caches, and saves the caches
 # for the runs of the following day (see the vc-cache input of stainless-tests.yml and
 # stainless-bolts.yml). The caches are saved even when a test fails: they only hold VCs proven
-# valid.
+# valid. The tests also save the answers of the solvers, for the runs that can't reuse the VC
+# cache (see the smt-cache input of stainless-tests.yml).
 jobs:
   tests:
     uses: ./.github/workflows/stainless-tests.yml
     with:
       vc-cache: produce
+      smt-cache: produce
 
   bolts:
     runs-on: [self-hosted, linux]
