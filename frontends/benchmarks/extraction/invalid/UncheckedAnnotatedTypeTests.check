@@ -1,0 +1,9 @@
+[ Error  ] UncheckedAnnotatedTypeTests.scala:9:13: The type test for UncheckedAnnotatedTypeTests.Box[BigInt] @unchecked cannot be checked at runtime because its type arguments can't be determined from UncheckedAnnotatedTypeTests.A.
+               case b: Box[BigInt] @unchecked => true
+                       ^^^^^^^^^^^^^^^^^^^^^^
+[ Error  ] UncheckedAnnotatedTypeTests.scala:12:31: The type test for UncheckedAnnotatedTypeTests.Box[BigInt] @unchecked cannot be checked at runtime because its type arguments can't be determined from Any.
+             def bad2(x: Any): Boolean = x.isInstanceOf[Box[BigInt] @unchecked]
+                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[ Error  ] UncheckedAnnotatedTypeTests.scala:14:13: The type test for UncheckedAnnotatedTypeTests.Box[T] @unchecked cannot be checked at runtime because its type arguments can't be determined from UncheckedAnnotatedTypeTests.A.
+               case b: Box[T] @unchecked => true
+                       ^^^^^^^^^^^^^^^^^
