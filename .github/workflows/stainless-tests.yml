@@ -237,7 +237,7 @@ jobs:
           echo "SMT-LIB answer cache: $(du -sh "$SMT_CACHE_DIR" | cut -f1) from ${RESTORED:-no cache found}" | tee -a "$GITHUB_STEP_SUMMARY"
         fi
     - name: Run tests
-      run: sbt -batch -Dtest-shard=${{ matrix.shard }}/2 -Dtest-parallelism=2 -Dtestcase-parallelism=5 ${{ steps.vc-cache-opt.outputs.opt }} ${{ steps.smt-cache-opt.outputs.opt }} it:test ${{ matrix.then }}
+      run: sbt -batch -Dtest-parallelism=2 -Dtestcase-parallelism=5 ${{ steps.vc-cache-opt.outputs.opt }} ${{ steps.smt-cache-opt.outputs.opt }} "it:testOnly stainless.equivchk.EquivChkSuite -- -z cloudSculpting -z separate"
     - name: SMT-LIB answer cache statistics
       if: ${{ !cancelled() && inputs.smt-cache != 'off' }}
       run: |

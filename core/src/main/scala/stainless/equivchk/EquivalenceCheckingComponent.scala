@@ -145,6 +145,7 @@ class EquivalenceCheckingRun private(override val component: EquivalenceChecking
       case fail: EquivalenceChecker.Creation.Failure => explainAndSayFarewell(fail.reason)
       case success: EquivalenceChecker.Creation.Success => success.equivChker
     }
+    println(s"EQPROBE start: ${symbols.functions.size} xlang functions, ${plainSyms.functions.size} plain functions")
     val toProcess = createFilter.filter(ids, plainSyms, underlyingRun.component)
     val underlyingRun1 = new VerificationRun(pipeline)(using context.withOpts(stainless.termination.optCheckMeasures(stainless.utils.YesNoOnly.No),stainless.termination.optInferMeasures(false)))
     for {
@@ -225,6 +226,7 @@ class EquivalenceCheckingRun private(override val component: EquivalenceChecking
           }
           Future.successful(res)
         case ec.NextExamination.NewCandidate(cand, model, strat, pruned) =>
+          println(s"EQPROBE new candidate: ${cand.fullName} vs ${model.fullName}: ${strat.pretty}")
           debugPruned(ec)(pruned)
           debugNewCandidate(ec)(cand, model, strat)
           round()
@@ -241,13 +243,23 @@ class EquivalenceCheckingRun private(override val component: EquivalenceChecking
       // the result is simply stored in the equivalence entry in the summary table
       // generated functions include candidate program with decreases
       // println(generated)
+      val probeT0 = System.nanoTime()
       val plainSyms = tracePostPipeline.extract(syms)._1
+      val probeT1 = System.nanoTime()
       underlyingRun.execute(generated.map(_.id), plainSyms, ExtractionSummary.NoSummary)
         .flatMap { analysis =>
+          val probeT2 = System.nanoTime()
+          // Probe: where the time of each round goes
+          val probeVrs = analysis.vrs
+          val probeSolve = probeVrs.flatMap(_._2.time).sum
+          val probeCached = probeVrs.count(_._2.isValidFromCache)
+          val probeStatuses = probeVrs.groupBy(_._2.status.name).view.mapValues(_.size).toSeq.sortBy(_._1).mkString(",")
+          println(s"EQPROBE round fns=${allFns.size} generated=${generated.size} extract=${(probeT1 - probeT0) / 1000000}ms execute=${(probeT2 - probeT1) / 1000000}ms vcs=${probeVrs.size} fromCache=$probeCached solveSum=${probeSolve}ms statuses=$probeStatuses")
           checked.add(analysis)
           val concl = ec.concludeRound(analysis)
           concl match {
             case ec.RoundConclusion.NextRound(cand, model, strat, prunedSubFnsPairs) =>
+              println(s"EQPROBE next round: ${cand.fullName} vs ${model.fullName}: ${strat.pretty}")
               debugNewRound(ec)(cand, model, strat)
               debugPrunedSubFnsPairs(prunedSubFnsPairs)
               round()
