@@ -23,11 +23,45 @@ jobs:
       with:
         distribution: temurin
         java-version: 25
-        cache: sbt
     - name: Install sbt
       run: |
         wget -q https://github.com/sbt/sbt/releases/download/v1.10.1/sbt-1.10.1.tgz -O - | tar xz -C "$RUNNER_TEMP"
         echo "$RUNNER_TEMP/sbt/bin" >> "$GITHUB_PATH"
+    # sbt, its dependencies and the Scalafix CLI. Unlike the cache of setup-java, which only restores
+    # a cache saved under the same build files, a change to them (such as an Inox bump) starts from the
+    # previous cache, rather than downloading everything again from Maven Central, which rate-limits
+    - name: Restore sbt dependencies
+      id: cache
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          ~/.cache/coursier
+          ~/.ivy2/cache
+          ~/.sbt/boot
+        key: sbt-lint-${{ runner.os }}-${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/*.scala') }}
+        restore-keys: sbt-lint-${{ runner.os }}-
+    - name: Fetch sbt dependencies
+      run: |
+        # Resolution only downloads, so a failure is most likely a network error (such as an HTTP
+        # 429 from Maven Central): retry it, waiting a bit longer each time. `scalafix --help` fetches
+        # the Scalafix CLI, which `scalafix` would otherwise download on each run.
+        for attempt in 1 2 3 4; do
+          if sbt -batch stainless-core/update stainless-dotty/update stainless-core/scalaCompilerBridgeBinaryJar "stainless-core/scalafix --help"; then exit 0; fi
+          if [ "$attempt" -lt 4 ]; then
+            echo "::warning::Fetching the sbt dependencies failed (attempt $attempt), retrying."
+            sleep $((attempt * 30))
+          fi
+        done
+        exit 1
+    - name: Save sbt dependencies
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: |
+          ~/.cache/coursier
+          ~/.ivy2/cache
+          ~/.sbt/boot
+        key: ${{ steps.cache.outputs.cache-primary-key }}
     # The rules of .scalafix.conf, such as Inox's NoHashCollections: the sets and maps that iterate in
     # the order of the hash codes of their elements make each run depend on the global ids of identifiers
     - name: Check the rules of Scalafix
