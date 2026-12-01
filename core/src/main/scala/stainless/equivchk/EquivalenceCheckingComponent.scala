@@ -139,18 +139,24 @@ class EquivalenceCheckingRun private(override val component: EquivalenceChecking
 
   override def apply(ids: Seq[Identifier], symbols: xt.Symbols): Future[Analysis] = {
     val checked = new Checked
+    val probeS0 = System.nanoTime()
     val (traceSyms, traceSummary) = tracePrePipeline.extract(symbols)
+    val probeS1 = System.nanoTime()
     val (plainSyms, plainSummary) = tracePostPipeline.extract(traceSyms)
+    val probeS2 = System.nanoTime()
     val ec = EquivalenceChecker.tryCreate(trace.trees)(traceSyms) match {
       case fail: EquivalenceChecker.Creation.Failure => explainAndSayFarewell(fail.reason)
       case success: EquivalenceChecker.Creation.Success => success.equivChker
     }
-    println(s"EQPROBE start: ${symbols.functions.size} xlang functions, ${plainSyms.functions.size} plain functions")
+    val probeS3 = System.nanoTime()
+    val probeTag = ids.map(_.name).sorted.mkString(",").take(60)
+    println(s"EQPROBE start [$probeTag]: ${symbols.functions.size} xlang functions, ${plainSyms.functions.size} plain functions; pre=${(probeS1 - probeS0) / 1000000}ms post=${(probeS2 - probeS1) / 1000000}ms create=${(probeS3 - probeS2) / 1000000}ms")
     val toProcess = createFilter.filter(ids, plainSyms, underlyingRun.component)
     val underlyingRun1 = new VerificationRun(pipeline)(using context.withOpts(stainless.termination.optCheckMeasures(stainless.utils.YesNoOnly.No),stainless.termination.optInferMeasures(false)))
     for {
       gen <- underlyingRun1.execute(toProcess, plainSyms, ExtractionSummary.Node(traceSummary, plainSummary))
       _ = checked.add(gen)
+      _ = println(s"EQPROBE general [$probeTag]: ${(System.nanoTime() - probeS3) / 1000000}ms since create, vcs=${gen.vrs.size} solveSum=${gen.vrs.flatMap(_._2.time).sum}ms statuses=${gen.vrs.groupBy(_._2.status.name).view.mapValues(_.size).toSeq.sortBy(_._1).mkString(",")}")
       invalidVCsCands = counterExamples(gen).flatMap {
         case (vc, ctex) => ec.reportUnsafe(gen.program)(gen, vc, ctex).getOrElse(OrderedSet.empty)
       }.toSeq.distinct
@@ -158,6 +164,7 @@ class EquivalenceCheckingRun private(override val component: EquivalenceChecking
       _ = debugInvalidVCsCandidates(invalidVCsCands)
       _ = debugUnknownsSafetyCandidates(unknownsSafetyCands)
       trRes <- equivCheck(ec, checked)
+      _ = println(s"EQPROBE done [$probeTag]: ${(System.nanoTime() - probeS0) / 1000000}ms in all")
     } yield buildAnalysis(ec)(ids, gen, trRes, checked)
   }
 
