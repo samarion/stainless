@@ -295,7 +295,6 @@ object HashMapLemmas {
 
         assert(extractMap((lm.tail + (hash, newBucket) + lm.head).toList).eq(extractMap(lm.toList) - key))
 
-        assert(extractMap((lm.tail + (hash, newBucket) + lm.head).toList).eq(extractMap((lm.tail + lm.head).toList) - key))
         assert(extractMap((lm + (hash, newBucket)).toList).eq(extractMap(lm.toList) - key))
       }
     }
