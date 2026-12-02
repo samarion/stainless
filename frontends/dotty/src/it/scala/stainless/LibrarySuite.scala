@@ -29,11 +29,15 @@ abstract class AbstractLibrarySuite(opts: Seq[inox.OptionValue[?]]) extends AnyF
     fd.id.fullName.startsWith("stainless.math.")
 
   /* Similarly, some library additions (e.g. LArray) require a portfolio of solvers (z3, cvc5, princess) to verify in
-   * reasonable time, which would slow down the rest of the library if used everywhere. These live alongside other
-   * collection code rather than in their own subpackage, so we identify them by their (class/object) name prefix
-   * instead of by package. */
+   * reasonable time, which would slow down the rest of the library if used everywhere. LArray lives alongside other
+   * collection code rather than in its own subpackage, so we identify it by its (class/object) name prefix. */
   protected final def isAdvancedLibraryFunction(tr: ast.Trees)(fd: tr.FunDef): Boolean =
     fd.id.fullName.startsWith("stainless.collection.LArray")
+
+  /* The persistent collections of `stainless.collection.immutable` need both z3 and cvc5, but Princess does not help
+   * them and can fail to stop when interrupted on their larger queries, so they have a suite of their own. */
+  protected final def isImmutableCollectionFunction(tr: ast.Trees)(fd: tr.FunDef): Boolean =
+    fd.id.fullName.startsWith("stainless.collection.immutable.")
 
   protected def symbolName(id: Identifier): String = id match {
     case si: SymbolIdentifier => si.symbol.name
@@ -100,9 +104,10 @@ class LibrarySuite extends AbstractLibrarySuite(Seq(
   // The budget of the suite bounds its queries, and the timeout is only a backstop
   inox.optTimeout(120.seconds),
 )) {
-  // keep everything except math library functions and the advanced (e.g. LArray) library functions
+  // keep everything except the functions of the other library suites
   override protected def keep(tr: ast.Trees)(fd: tr.FunDef): Boolean =
-    !isMathLibraryFunction(tr)(fd) && !isAdvancedLibraryFunction(tr)(fd) && super.keep(tr)(fd)
+    !isMathLibraryFunction(tr)(fd) && !isAdvancedLibraryFunction(tr)(fd) && !isImmutableCollectionFunction(tr)(fd) &&
+      super.keep(tr)(fd)
 }
 
 class MathLibrarySuite extends AbstractLibrarySuite(Seq(
@@ -141,4 +146,16 @@ class AdvancedLibrarySuite extends AbstractLibrarySuite(Seq(
   // only keep the advanced (e.g. LArray) library functions
   override protected def keep(tr: ast.Trees)(fd: tr.FunDef): Boolean =
     isAdvancedLibraryFunction(tr)(fd) && super.keep(tr)(fd)
+}
+class ImmutableCollectionLibrarySuite extends AbstractLibrarySuite(Seq(
+  termination.optInferMeasures(true),
+  termination.optCheckMeasures(YesNoOnly.Yes),
+  inox.optSelectedSolvers(Set("smt-z3", "smt-cvc5")),
+  inox.optTimeout(10.seconds),
+  verification.optVCCache(true),
+  verification.optSimplifier(verification.SimplifierKind.OCBSL),
+)) {
+  // only keep the persistent collections of `stainless.collection.immutable`
+  override protected def keep(tr: ast.Trees)(fd: tr.FunDef): Boolean =
+    isImmutableCollectionFunction(tr)(fd) && super.keep(tr)(fd)
 }
