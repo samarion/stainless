@@ -102,6 +102,10 @@ case class HashMap[K, V](root: NTrie[List[(K, V)]], hashF: Hashable[K]) {
       (cur: Option[List[(K, V)]]) => Some[List[(K, V)]](HashMap.bucketUpdated(cur, key, v))), hashF)
     ghostExpr({
       @ghost val current = TupleListOps.getValueByKey(NTrie.toList(root), hash)
+      current match {
+        case Some(bucket) => HashMap.lemmaBucketOf(NTrie.toList(root), hash, bucket, hashF)
+        case None() => HashMap.lemmaGetContains(lm, hash)
+      }
       @ghost val contained = current match {
         case Some(bucket) => getPair(bucket, key).isDefined
         case None() => false
@@ -136,6 +140,14 @@ case class HashMap[K, V](root: NTrie[List[(K, V)]], hashF: Hashable[K]) {
         check(res.lm == oldLm + (hash, newBucket))
         check(res.map.eq(oldMap + (key, v)))
       } else {
+        current match {
+          case Some(bucket) =>
+            check(newBucket == Cons((key, v), bucket))
+            HashMap.lemmaSameHashCons(key, v, bucket, hash, hashF)
+          case None() =>
+            check(newBucket == Cons((key, v), Nil[(K, V)]()))
+            HashMap.lemmaSameHashCons(key, v, Nil[(K, V)](), hash, hashF)
+        }
         check(noDuplicateKeys(newBucket))
         lemmaChangeOneBucketByAValidOnePreservesForallNoDuplicatesAndHash(oldLm, hash, newBucket, hashF)
         lemmaChangeOneBucketToUpdateANewKeyUpdateThisKeyInGenMap(oldLm, hash, newBucket, key, v, hashF)
@@ -157,10 +169,15 @@ case class HashMap[K, V](root: NTrie[List[(K, V)]], hashF: Hashable[K]) {
       }
     })
     // A bucket left empty is removed from the trie
-    val res = HashMap(NTrie.modified(root, hash,
-      (cur: Option[List[(K, V)]]) => HashMap.bucketRemoved(cur, key)), hashF)
+    val f = (cur: Option[List[(K, V)]]) => HashMap.bucketRemoved(cur, key)
+    val res = HashMap(NTrie.modified(root, hash, f), hashF)
     ghostExpr({
       @ghost val current = TupleListOps.getValueByKey(NTrie.toList(root), hash)
+      check(NTrie.toList(res.root) == NTrie.modifiedList(NTrie.toList(root), hash, f))
+      current match {
+        case Some(bucket) => HashMap.lemmaBucketOf(NTrie.toList(root), hash, bucket, hashF)
+        case None() => ()
+      }
       @ghost val contained = current match {
         case Some(bucket) => getPair(bucket, key).isDefined
         case None() => false
@@ -169,13 +186,16 @@ case class HashMap[K, V](root: NTrie[List[(K, V)]], hashF: Hashable[K]) {
       if (!contained) {
         current match {
           case Some(bucket) =>
-            HashMap.lemmaRemoveKey(bucket, key)
-            check(HashMap.bucketRemoved(current, key) == Some(bucket))
+            HashMap.lemmaBucketRemovedAbsent(bucket, key)
             HashMap.lemmaInsertSame(NTrie.toList(root), hash, bucket)
+            check(NTrie.modifiedList(NTrie.toList(root), hash, f) ==
+              TupleListOps.insertStrictlySorted(NTrie.toList(root), hash, bucket))
           case None() =>
             if (TupleListOps.containsKey(NTrie.toList(root), hash))
               TupleListOps.lemmaContainsKeyImpliesGetValueByKeyDefined(NTrie.toList(root), hash)
             TupleListOps.lemmaRemoveStrictlySortedNotPresentPreserves(NTrie.toList(root), hash)
+            check(NTrie.modifiedList(NTrie.toList(root), hash, f) ==
+              TupleListOps.removeStrictlySorted(NTrie.toList(root), hash))
         }
         check(NTrie.toList(res.root) == NTrie.toList(root))
         lemmaRemoveNotContainedDoesNotChange(lm, key, hashF)
@@ -183,6 +203,7 @@ case class HashMap[K, V](root: NTrie[List[(K, V)]], hashF: Hashable[K]) {
         @ghost val currentBucket = current.get
         @ghost val newBucket = removePairForKey(currentBucket, key)
         HashMap.lemmaRemoveKey(currentBucket, key)
+        check(currentBucket.nonEmpty && HashMap.removeKey(currentBucket, key) == newBucket)
         check(HashMap.bucketRemoved(current, key) == (newBucket match {
           case Nil() => None[List[(K, V)]]()
           case _ => Some(newBucket)
@@ -502,6 +523,32 @@ object HashMap {
       case Nil() => ()
     }
   }.ensuring(_ => removeKey(l, key) == removePairForKey(l, key) && (getPair(l, key).isDefined || removeKey(l, key) == l))
+
+  /** The bucket of a hash in the trie's bindings is that of their map, has no duplicate keys, and holds keys of
+    * that hash.
+    */
+  @ghost
+  def lemmaBucketOf[K, V](l: List[(Long, List[(K, V)])], h: Long, b: List[(K, V)], hashF: Hashable[K]): Unit = {
+    require(TupleListOps.isStrictlySorted(l) && TupleListOps.getValueByKey(l, h) == Some[List[(K, V)]](b))
+    require(l.forall((k, v) => noDuplicateKeys(v)) && allKeysSameHashInMap(ListLongMap(l), hashF))
+    lemmaGetContains(ListLongMap(l), h)
+    TupleListOps.lemmaGetValueByKeyImpliesContainsTuple(l, h, b)
+    ListSpecs.forallContained(l, (k, v) => noDuplicateKeys(v), (h, b))
+    lemmaInLongMapAllKeySameHashThenForTuple(l, h, b, hashF)
+  }.ensuring(_ => ListLongMap(l).contains(h) && ListLongMap(l).apply(h) == b && noDuplicateKeys(b) &&
+    allKeysSameHash(b, h, hashF))
+
+  @ghost
+  def lemmaSameHashCons[K, V](key: K, v: V, b: List[(K, V)], h: Long, hashF: Hashable[K]): Unit = {
+    require(hashF.hash(key) == h && allKeysSameHash(b, h, hashF))
+  }.ensuring(_ => allKeysSameHash(Cons((key, v), b), h, hashF))
+
+  /** Removing a key from a bucket without it leaves the bucket as it is. */
+  @ghost
+  def lemmaBucketRemovedAbsent[K, V](bucket: List[(K, V)], key: K): Unit = {
+    require(noDuplicateKeys(bucket) && !getPair(bucket, key).isDefined)
+    lemmaRemoveKey(bucket, key)
+  }.ensuring(_ => bucketRemoved(Some(bucket), key) == Some(bucket))
 
   /** The bucket of a key's hash once the key is bound to `v`. */
   def bucketUpdated[K, V](cur: Option[List[(K, V)]], key: K, v: V): List[(K, V)] = cur match {
