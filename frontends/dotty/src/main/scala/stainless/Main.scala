@@ -21,6 +21,7 @@ object Main extends MainHelpers {
     try source.getLines().toList finally source.close()
   }
 
-  override val factory = new frontends.dotc.DottyCompiler.Factory(Nil, libraryPaths)
+  // Experiment: read the library from the Tasty files of its jar, as the compiler plugin does
+  override val factory = new frontends.dotc.DottyCompiler.Factory(Nil, Nil)
 
 }
