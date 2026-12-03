@@ -34,15 +34,12 @@ object LArray {
     res.isize == size && res.size == BigInt(size) && res.toList() == List.fill(BigInt(size))(default)
   )
 
-  /** `a.equals(b)` holds if and only if `a` and `b` have the same elements.
-    *
-    * The postcondition of `equals` gives it only when `b` passes its type test `LArray[T]`, which checks the type of
-    * every element of `b.toList()`; `LArrayUtils.lemmaIsListOf` proves it by induction.
+  /** `a.equals(b)` holds if and only if `a` and `b` have the same elements, which the postcondition of `equals`
+    * already gives (its type test `LArray[?]` only tests the class).
     */
   @ghost @opaque
   def lemmaEquals[T](a: LArray[T], b: LArray[T]): Unit = {
-    LArrayUtils.lemmaIsListOf(b.toList())
-    assert(LArrayUtils.isLArray[T](b))
+    ()
   }.ensuring(_ => a.equals(b) == (a.toList() == b.toList()))
 }
 
@@ -76,7 +73,7 @@ case class LArray[T] private (@ghost private var _toList: List[T]) {
   @extern @pure
   override def equals(other: Any): Boolean = {
     other match {
-      case that: LArray[T] @unchecked =>
+      case that: LArray[?] =>
         if this.data.length != that.data.length then false
         else {
           var i = 0
@@ -90,7 +87,7 @@ case class LArray[T] private (@ghost private var _toList: List[T]) {
     }
   }.ensuring(res =>
     other match {
-      case that: LArray[T] @unchecked => res == (this.toList() == that.toList())
+      case that: LArray[?] => res == ((this.toList(): Any) == (that.toList(): Any))
       case _ => res == false
     }
   )
@@ -142,26 +139,6 @@ case class LArray[T] private (@ghost private var _toList: List[T]) {
 
 @library
 object LArrayUtils {
-
-  def isLArray[T](x: Any): Boolean = x match {
-    case _: LArray[T] @unchecked => true
-    case _            => false
-  }
-
-  def isListOf[T](x: Any): Boolean = x match {
-    case _: List[T] @unchecked => true
-    case _ => false
-  }
-
-  /** A `List[T]` passes the type test `List[T]`, which checks the type of its elements one by one. */
-  @ghost @opaque
-  def lemmaIsListOf[T](l: List[T]): Unit = {
-    decreases(l)
-    l match {
-      case Cons(_, t) => lemmaIsListOf(t)
-      case Nil() => ()
-    }
-  }.ensuring(_ => isListOf[T](l))
 
   /** The elements of `arr` from index `from` (included) to its end, in order.
     *

@@ -578,7 +578,9 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
     }
 
     private def checkTypeTest(tree: tpd.Tree, from: Type, to: Type)(using DottyContext): Unit = {
-      val why = TypeTestsCasts.whyUncheckable(from, to, tree.span, trustTypeApplication = false)
+      // `@unchecked` only silences scalac's warning: the test is still erased at runtime, while Stainless
+      // checks the type arguments, so it is rejected all the same
+      val why = TypeTestsCasts.whyUncheckable(from.stripAnnots, to.stripAnnots, tree.span, trustTypeApplication = false)
       if (why.nonEmpty)
         reportError(tree.sourcePos, s"The type test for ${to.show} cannot be checked at runtime because $why.")
     }
