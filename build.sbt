@@ -9,9 +9,19 @@ ThisBuild / git.useGitDescribe := true
 
 // SemanticDB, for the rules of `sbt "scalafix --check"` (see .scalafix.conf)
 ThisBuild / semanticdbEnabled := true
-// Fetches the Scalafix CLI, which `scalafix` only downloads when it first runs, so that the CI can
-// cache it with the other dependencies
-addCommandAlias("scalafixFetch", "stainless-core/scalafix --help")
+// Fetches what `scalafix --check` would otherwise download when it runs, so that the CI can cache it
+// with the other dependencies: the Scalafix CLI, and the Scala 2.13 library that Scalafix compiles
+// the rules of .scalafix.conf against. It replaces Inox's alias of the same name.
+addCommandAlias("scalafixFetch", "; stainless-core/scalafix --help ; scalafixFetchRuleLibrary")
+lazy val scalafixFetchRuleLibrary =
+  taskKey[Unit]("Fetches the Scala library that Scalafix compiles the rules of .scalafix.conf against")
+// Scalafix fetches it with coursier, from its default repositories, only when it compiles the `file:`
+// rules (see IsolatedScala213Compiler in Scalafix): this is the same fetch, into the same cache
+scalafixFetchRuleLibrary := {
+  coursierapi.Fetch.create()
+    .addDependencies(coursierapi.Dependency.of("org.scala-lang", "scala-library", _root_.scalafix.sbt.BuildInfo.scala213))
+    .fetch()
+}
 useJGitOnlyForReads
 
 // Keep the seven-character descriptions used by the packaging scripts instead of
@@ -34,7 +44,7 @@ Global / excludeLintKeys += buildInfoPackage
 Global / excludeLintKeys += testOptions
 Global / excludeLintKeys += publishArtifact
 
-val circeVersion = "0.14.17"
+val upickleVersion = "4.4.3"
 
 // The number of test suites (e.g. VerificationSuite, UncheckedSuite) run in parallel
 // Note that this does not dictate the parallelism per test case (e.g. verification/valid/AbstractPost.scala,
@@ -53,11 +63,6 @@ lazy val nTestSuiteParallelism = {
     1
   }
 }
-
-// The lazy vals of the dependencies compiled with Scala 3.7 or older, such as Circe, use sun.misc.Unsafe, which
-// Java 24 and later warn about unless it is allowed (see #1893). Java 22 and older don't know the option.
-lazy val unsafeMemoryAccessOptions: Seq[String] =
-  if (java.lang.Runtime.version().feature() >= 24) Seq("--sun-misc-unsafe-memory-access=allow") else Seq()
 
 // The Scala version with which Stainless (and its library) is compiled, and which is bundled as the frontend compiler.
 // Note: in case of version bump, do not forget to update the `test` files in `sbt-plugin` (for `sbt scripted`)!
@@ -106,21 +111,14 @@ lazy val commonSettings: Seq[Setting[_]] = artifactSettings ++ Seq(
   libraryDependencies ++= Seq(
     // "ch.epfl.lara"    %% "inox"          % inoxVersion,
     // "ch.epfl.lara"    %% "inox"          % inoxVersion % "test" classifier "tests",
-    "io.circe"               %% "circe-core"                 % circeVersion,
-    "io.circe"               %% "circe-generic"              % circeVersion,
-    "io.circe"               %% "circe-parser"               % circeVersion,
-    ("io.get-coursier"       %% "coursier"                   % "2.1.27").cross(CrossVersion.for3Use2_13),
+    "com.lihaoyi"            %% "ujson"                      % upickleVersion,
     "com.typesafe"            % "config"                     % "1.4.10",
 
-    "org.scalatest"   %% "scalatest"     % "3.2.20" % "test"
+    "org.scalatest"   %% "scalatest"     % "3.2.20" % "test",
+    "com.lihaoyi"     %% "upickle"       % upickleVersion % "test"
   ),
 
-  // There is a conflict with the cross version of scala-xml.
-  // Coursier depends on 2.13 while scalatest on 3.0.
-  // We can get away by excluding 3.0 and using the 2.13 version instead.
-  // Note that we leverage excludeDependencies that also excludes the dependency brought by the dependsOn inox.
   excludeDependencies ++= Seq(
-    ExclusionRule("org.scala-lang.modules", "scala-xml_3"),
     // These are required because we use a custom scalaOrganization and want a single
     // version of the Scala library in the classpath. Without it, SBT would pull an
     // org.scala-lang library from transitive dependencies as well.
@@ -144,7 +142,7 @@ lazy val commonSettings: Seq[Setting[_]] = artifactSettings ++ Seq(
     "-XX:MaxMetaspaceSize=1G",
     "-XX:+UseCodeCacheFlushing",
     "-XX:ReservedCodeCacheSize=256M",
-  ) ++ unsafeMemoryAccessOptions,
+  ),
 
   /* run / javaOptions += "-agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=5005", */
 
@@ -175,7 +173,7 @@ lazy val stainlessLibSettings: Seq[Setting[_]] = artifactSettings ++ Seq(
     "-Xms1024M",
     "-XX:+UseCodeCacheFlushing",
     "-XX:ReservedCodeCacheSize=256M",
-  ) ++ unsafeMemoryAccessOptions,
+  ),
 
   /* run / javaOptions += "-agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=5005", */
 
@@ -340,11 +338,6 @@ lazy val `stainless-dotty` = (project in file("frontends/dotty"))
     # Prepend the default so explicit JVM options can override it.
     java_args=("-XX:+UseCompactObjectHeaders" "${java_args[@]}")
   fi
-  # The lazy vals of the dependencies compiled with Scala 3.7 or older, such as Circe, use sun.misc.Unsafe, which
-  # Java 24 and later warn about otherwise (see #1893). Java 22 and older don't know the option.
-  if [[ "$runtime_java_major" -ge 24 ]]; then
-    java_args=("--sun-misc-unsafe-memory-access=allow" "${java_args[@]}")
-  fi
   # The native Z3 interface loads Z3 through JNI, which Java 22+ warns about otherwise.
   java_args=("--enable-native-access=ALL-UNNAMED" "${java_args[@]}")
   residual_args=("$@")
@@ -362,6 +355,17 @@ lazy val `stainless-dotty` = (project in file("frontends/dotty"))
     assembly / assemblyExcludedJars := {
       val compilerJars = scalaInstance.value.allJars.map(_.getName).toSet
       (assembly / fullClasspath).value.filter(jar => compilerJars(jar.data.getName))
+    },
+    // The compiler loads the classes of a plugin by reflection, and the plugin jar is not on the classpath of the
+    // programs it compiles, so the compiler never reads the TASTy files of the jar. Users get the TASTy files of the
+    // Stainless library from `stainless-library`.
+    assembly / assemblyMergeStrategy := {
+      val default = (assembly / assemblyMergeStrategy).value
+
+      {
+        case path if path.endsWith(".tasty") => MergeStrategy.discard
+        case path => default(path)
+      }
     },
   )
   .dependsOn(`stainless-core`)
@@ -420,9 +424,12 @@ lazy val `sbt-stainless` = (project in file("sbt-plugin"))
       "-Dplugin.version=" + version.value,
       "-Ddotty.version=" + stainlessScalaVersion
     ) ++ sys.props.get("sbt.ivy.home").map("-Dsbt.ivy.home=" + _), // where scriptedDependencies publishes
-    // The libraries of sbt load native code and use sun.misc.Unsafe, which Java 24 and later warn about. The sbt
-    // launcher script passes these options, but the scripted tests run the launcher's jar.
-    scriptedLaunchOpts ++= "--enable-native-access=ALL-UNNAMED" +: unsafeMemoryAccessOptions,
+    // The libraries of sbt load native code, and some of them use sun.misc.Unsafe (the lazy vals of its launcher,
+    // zero-allocation-hashing), which Java 24 and later warn about. The sbt launcher script passes these options, but
+    // the scripted tests run the launcher's jar. Java 22 and older don't know the second option.
+    scriptedLaunchOpts ++= "--enable-native-access=ALL-UNNAMED" +: (
+      if (java.lang.Runtime.version().feature() >= 24) Seq("--sun-misc-unsafe-memory-access=allow") else Seq()
+    ),
     scriptedBufferLog := false,
     scriptedDependencies := {
       publishLocal.value
