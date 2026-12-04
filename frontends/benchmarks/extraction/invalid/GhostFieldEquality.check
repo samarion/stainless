@@ -1,0 +1,9 @@
+[ Error  ] GhostFieldEquality.scala:10:5: Cannot compare values of type `Box` with `==`: the field `model` of `Box` is ghost, so it is erased at runtime and not compared by `equals`
+               Box(1, 5) == Box(2, 5)
+               ^^^^^^^^^^^^^^^^^^^^^^
+[ Error  ] GhostFieldEquality.scala:13:42: Cannot compare values of type `Wrap` with `==`: the field `b` of `Wrap` is of type `Box`, and the field `model` of `Box` is ghost, so it is erased at runtime and not compared by `equals`
+             def wraps(a: Wrap, b: Wrap): Boolean = a == b
+                                                    ^^^^^^
+[ Error  ] GhostFieldEquality.scala:15:15: Cannot use the type `Option[Box]`: the field `model` of `Box` is ghost, so it is erased at runtime and not compared by `equals`, and the type parameter `T` of `Option` is not annotated `@noeq`
+             def options(o: Option[Box]): Boolean = o.isDefined
+                         ^

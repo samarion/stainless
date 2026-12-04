@@ -48,6 +48,23 @@ private[methods] trait NoEqTypes:
   def isPlain(tcd: TypedClassDef): Boolean =
     (tcd.cd.flags contains IsPlainClass) && !isHeapRef(tcd) && !hasIdentity(tcd)
 
+  /** The ghost fields of `tcd`, other than its identity. Ghost elimination erases them at runtime, so the `equals`
+   *  synthesized for a case class ignores them, while Stainless compares them: two values that differ only in a
+   *  ghost field are equal at runtime and different for Stainless. A class with ghost fields is therefore `@noeq`,
+   *  unless it is a heap reference (compared by identity) or it overrides `equals` with a trusted (`@extern`)
+   *  method, whose specification then states what the comparison means.
+   */
+  def ghostFields(tcd: TypedClassDef): Seq[ValDef] =
+    if isHeapRef(tcd) || hasExternEquals(tcd.cd) then Seq.empty
+    else tcd.cd.fields.filter(vd => vd.flags.contains(Ghost) && vd.id.name != xlang.OuterIdentities.identityFieldName)
+
+  /** Does `cd` override `equals` with a trusted (`@extern`) method? */
+  def hasExternEquals(cd: ClassDef): Boolean =
+    cd.methods.exists { id =>
+      val fd = symbols.getFunction(id)
+      fd.id.name == "equals" && fd.params.map(_.tpe) == Seq(AnyType()) && (fd.flags contains Extern)
+    }
+
   private val reachCache = MutableOrderedMap.empty[Type, Seq[(Type, Option[String])]]
 
   /** The leaf types reached from a type by structural equality, each with a description of where it lies

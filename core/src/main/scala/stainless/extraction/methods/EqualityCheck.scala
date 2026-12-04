@@ -188,15 +188,42 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
      *  found again in the same order: first the classes that are not case classes and the ones with a field that
      *  reaches another `@noeq` type, then the classes whose fields or descendants are explained, until no more
      *  class is. A class left unexplained is `@noeq` because the user annotated it.
+     *
+     *  In ghost code, which never runs, a ghost field does not prevent comparing values: `ghostClassReasons` leaves
+     *  out the classes that are `@noeq` only because they have ghost fields, or because their fields or descendants
+     *  are.
      */
-    private lazy val classReasons: Map[Identifier, String] =
+    private lazy val classReasons: Map[Identifier, String] = reasonsOf(flaggedClasses, inGhost = false)
+
+    private lazy val ghostClassReasons: Map[Identifier, String] =
+      // The classes that are `@noeq` in ghost code: the ones annotated by the user and the ones that are not case
+      // classes, and then the ones whose fields or descendants are, as in [[NoEqPropagation]]
+      val annotated = flaggedClasses.filter(cd => classReasons.get(cd.id).exists(_.endsWith("is annotated `@noeq`")))
+      val noEq = mutable.LinkedHashSet.from((annotated ++ flaggedClasses.filter(cd => isPlain(cd.typed))).map(_.id))
+      val inNoEq: ClassType => Option[String] = ct => Option.when(noEq(ct.id))("")
+      var changed = true
+      while changed do
+        changed = false
+        flaggedClasses.filterNot(cd => noEq(cd.id)).foreach { cd =>
+          if cd.fields.exists(vd => fieldReason(cd, vd, inNoEq).isDefined) || cd.descendants.exists(d => noEq(d.id)) then
+            noEq += cd.id
+            changed = true
+        }
+      reasonsOf(flaggedClasses.filter(cd => noEq(cd.id)), inGhost = true)
+
+    private lazy val flaggedClasses: Seq[ClassDef] =
+      symbols.classes.values.toSeq.filter(cd => isNoEq(cd.flags)).sortBy(cd => (cd.getPos, cd.id.name))
+
+    private def reasonsOf(noEqClasses: Seq[ClassDef], inGhost: Boolean): Map[Identifier, String] =
       val reasons = MutableOrderedMap.empty[Identifier, String]
-      val noEqClasses = symbols.classes.values.toSeq.filter(cd => isNoEq(cd.flags)).sortBy(cd => (cd.getPos, cd.id.name))
       val known: ClassType => Option[String] = ct => reasons.get(ct.id)
 
       def reasonOf(cd: ClassDef): Option[String] =
         val name = s"`${cd.id.name}`"
         if isPlain(cd.typed) then Some(s"$name is not a case class, so its values are compared by reference on the JVM")
+        else if !inGhost && ghostFields(cd.typed).nonEmpty then
+          val field = ghostFields(cd.typed).head.id.name
+          Some(s"the field `$field` of $name is ghost, so it is erased at runtime and not compared by `equals`")
         else
           val byField = cd.fields.view.flatMap(vd => fieldReason(cd, vd, known))
           val byDescendant = cd.descendants.view.flatMap { d =>
@@ -235,6 +262,25 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
 
     /** Why `==` on values of type `tpe` is not supported, if it is not: the first `@noeq` type reached. */
     private def unsafe(tpe: Type): Option[String] = unsafe(tpe, ct => classReasons.get(ct.id))
+
+    /** Why `==` on values of type `tpe` is not supported in ghost code, if it is not. */
+    private def unsafeInGhost(tpe: Type): Option[String] = unsafe(tpe, ct => ghostClassReasons.get(ct.id))
+
+    /** The equalities in ghost code: the ghost functions, the static specifications and the ghost arguments and
+     *  definitions. They never run, so they may compare the ghost fields of values.
+     */
+    private lazy val ghostEqualities: java.util.Set[Expr] =
+      val found = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap[Expr, java.lang.Boolean])
+      class Collector(override val trees: self.s.type)(using override val symbols: Checker.this.symbols.type)
+          extends GhostTraverser:
+        override def traverse(e: trees.Expr, ctx: GhostContext): Unit =
+          e match
+            case eq: trees.Equals if ctx.isGhost => found.add(eq)
+            case _ => ()
+          super.traverse(e, ctx)
+      val collector = new Collector(self.s)
+      symbols.functions.values.foreach(collector.traverse)
+      found
 
     /* ====================================
      *            TRAVERSAL
@@ -325,7 +371,8 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
       if lub != Untyped && !lub.isInstanceOf[FPType] then
         val types = if lt == rt then s"values of type `${lt.asString}`"
         else s"values of type `${lt.asString}` and `${rt.asString}`"
-        unsafe(lub).foreach(why => report(site, s"Cannot compare $types with `==`: $why"))
+        val why = if ghostEqualities.contains(site) then unsafeInGhost(lub) else unsafe(lub)
+        why.foreach(why => report(site, s"Cannot compare $types with `==`: $why"))
         // The type at which the values are compared is not written in the program when it differs from both
         // operand types (`List[Any]` for `List[Int]` and `List[Byte]`): its type arguments must respect the
         // `@noeq` annotations, as those of the types written in the program do
@@ -531,10 +578,12 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
     }
 
     /** Rejects the methods overriding `equals`: `==` would not compare values
-     *  structurally.
+     *  structurally. A trusted (`@extern`) override is accepted: its
+     *  specification states how it relates to the structural equality, as for
+     *  the classes with ghost fields (see [[NoEqTypes.ghostFields]]).
      */
     private def checkEquals(): Unit = functions.foreach { fd =>
-      if fd.isMethod && fd.id.name == "equals" && fd.params.map(_.tpe) == Seq(AnyType()) then
+      if fd.isMethod && fd.id.name == "equals" && fd.params.map(_.tpe) == Seq(AnyType()) && !(fd.flags contains Extern) then
         report(
           fd,
           s"Cannot override `equals` in `${fd.getClassId.fold("")(_.name)}`: Stainless compares values structurally"

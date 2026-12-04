@@ -73,6 +73,9 @@ trait DependencyGraph extends oo.DependencyGraph with CallGraph {
     res
   }
 
+  private def isEqualsOverride(fd: FunDef): Boolean =
+    fd.id.name == "equals" && fd.params.map(_.tpe) == Seq(AnyType())
+
   private def laws(cd: ClassDef): Set[Identifier] = {
     (cd +: cd.ancestors.map(_.cd)).reverse.foldLeft(OrderedMap[Symbol, Identifier]()) {
       case (laws, cd) =>
@@ -115,6 +118,11 @@ trait DependencyGraph extends oo.DependencyGraph with CallGraph {
       }
 
       for (fid <- cd.methods if symbols.getFunction(fid).isAccessor) {
+        g += SimpleEdge(cd.id, fid)
+      }
+
+      // `==` on the values of a class calls its `equals` at runtime, so the checks on equality need to see it
+      for (fid <- cd.methods if isEqualsOverride(symbols.getFunction(fid))) {
         g += SimpleEdge(cd.id, fid)
       }
     }
