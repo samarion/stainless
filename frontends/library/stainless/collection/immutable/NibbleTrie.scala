@@ -32,10 +32,9 @@ case class NEmpty[B]() extends NTrie[B]
 @library
 case class NLeaf[B](key: Long, value: B) extends NTrie[B]
 @library
-case class NNode[B](
-    c0: NTrie[B], c1: NTrie[B], c2: NTrie[B], c3: NTrie[B], c4: NTrie[B], c5: NTrie[B], c6: NTrie[B], c7: NTrie[B],
-    c8: NTrie[B], c9: NTrie[B], c10: NTrie[B], c11: NTrie[B], c12: NTrie[B], c13: NTrie[B], c14: NTrie[B], c15: NTrie[B]
-) extends NTrie[B]
+case class NNode[B](cs: IArray[NTrie[B]]) extends NTrie[B] {
+  require(cs.size == 16)
+}
 
 @library
 object NTrie {
@@ -44,61 +43,52 @@ object NTrie {
 
   def child[B](n: NNode[B], i: Long): NTrie[B] = {
     require(0L <= i && i < 16L)
-    i.toInt match {
-      case 0 => n.c0
-      case 1 => n.c1
-      case 2 => n.c2
-      case 3 => n.c3
-      case 4 => n.c4
-      case 5 => n.c5
-      case 6 => n.c6
-      case 7 => n.c7
-      case 8 => n.c8
-      case 9 => n.c9
-      case 10 => n.c10
-      case 11 => n.c11
-      case 12 => n.c12
-      case 13 => n.c13
-      case 14 => n.c14
-      case _ => n.c15
-    }
-  }
+    n.cs(i.toInt)
+  }.ensuring(res => res == n.cs.list(BigInt(i)))
 
   def withChild[B](n: NNode[B], i: Long, c: NTrie[B]): NNode[B] = {
     require(0L <= i && i < 16L)
-    i.toInt match {
-      case 0 => NNode(c, n.c1, n.c2, n.c3, n.c4, n.c5, n.c6, n.c7, n.c8, n.c9, n.c10, n.c11, n.c12, n.c13, n.c14, n.c15)
-      case 1 => NNode(n.c0, c, n.c2, n.c3, n.c4, n.c5, n.c6, n.c7, n.c8, n.c9, n.c10, n.c11, n.c12, n.c13, n.c14, n.c15)
-      case 2 => NNode(n.c0, n.c1, c, n.c3, n.c4, n.c5, n.c6, n.c7, n.c8, n.c9, n.c10, n.c11, n.c12, n.c13, n.c14, n.c15)
-      case 3 => NNode(n.c0, n.c1, n.c2, c, n.c4, n.c5, n.c6, n.c7, n.c8, n.c9, n.c10, n.c11, n.c12, n.c13, n.c14, n.c15)
-      case 4 => NNode(n.c0, n.c1, n.c2, n.c3, c, n.c5, n.c6, n.c7, n.c8, n.c9, n.c10, n.c11, n.c12, n.c13, n.c14, n.c15)
-      case 5 => NNode(n.c0, n.c1, n.c2, n.c3, n.c4, c, n.c6, n.c7, n.c8, n.c9, n.c10, n.c11, n.c12, n.c13, n.c14, n.c15)
-      case 6 => NNode(n.c0, n.c1, n.c2, n.c3, n.c4, n.c5, c, n.c7, n.c8, n.c9, n.c10, n.c11, n.c12, n.c13, n.c14, n.c15)
-      case 7 => NNode(n.c0, n.c1, n.c2, n.c3, n.c4, n.c5, n.c6, c, n.c8, n.c9, n.c10, n.c11, n.c12, n.c13, n.c14, n.c15)
-      case 8 => NNode(n.c0, n.c1, n.c2, n.c3, n.c4, n.c5, n.c6, n.c7, c, n.c9, n.c10, n.c11, n.c12, n.c13, n.c14, n.c15)
-      case 9 => NNode(n.c0, n.c1, n.c2, n.c3, n.c4, n.c5, n.c6, n.c7, n.c8, c, n.c10, n.c11, n.c12, n.c13, n.c14, n.c15)
-      case 10 => NNode(n.c0, n.c1, n.c2, n.c3, n.c4, n.c5, n.c6, n.c7, n.c8, n.c9, c, n.c11, n.c12, n.c13, n.c14, n.c15)
-      case 11 => NNode(n.c0, n.c1, n.c2, n.c3, n.c4, n.c5, n.c6, n.c7, n.c8, n.c9, n.c10, c, n.c12, n.c13, n.c14, n.c15)
-      case 12 => NNode(n.c0, n.c1, n.c2, n.c3, n.c4, n.c5, n.c6, n.c7, n.c8, n.c9, n.c10, n.c11, c, n.c13, n.c14, n.c15)
-      case 13 => NNode(n.c0, n.c1, n.c2, n.c3, n.c4, n.c5, n.c6, n.c7, n.c8, n.c9, n.c10, n.c11, n.c12, c, n.c14, n.c15)
-      case 14 => NNode(n.c0, n.c1, n.c2, n.c3, n.c4, n.c5, n.c6, n.c7, n.c8, n.c9, n.c10, n.c11, n.c12, n.c13, c, n.c15)
-      case _ => NNode(n.c0, n.c1, n.c2, n.c3, n.c4, n.c5, n.c6, n.c7, n.c8, n.c9, n.c10, n.c11, n.c12, n.c13, n.c14, c)
+    NNode(n.cs.updated(i.toInt, c))
+  }.ensuring(res => res.cs.list == n.cs.list.updated(BigInt(i), c))
+
+  def emptyNode[B]: NNode[B] = NNode(IArray.fill[NTrie[B]](16)(NEmpty[B]()))
+
+  def isEmptyNode[B](n: NNode[B]): Boolean = n.cs.forall(_.isEmpty)
+
+  @ghost
+  def lemmaUpdatedApply[T](l: List[T], i: BigInt, x: T, j: BigInt): Unit = {
+    require(0 <= i && i < l.size && 0 <= j && j < l.size)
+    decreases(l)
+    l match {
+      case Cons(_, t) => if (i > 0 && j > 0) lemmaUpdatedApply(t, i - 1, x, j - 1)
+      case Nil() => ()
     }
-  }
+  }.ensuring(_ => l.updated(i, x)(j) == (if (i == j) x else l(j)))
 
-  def emptyNode[B]: NNode[B] = {
-    val e = NEmpty[B]()
-    NNode(e, e, e, e, e, e, e, e, e, e, e, e, e, e, e, e)
-  }
-
-  def isEmptyNode[B](n: NNode[B]): Boolean =
-    n.c0.isEmpty && n.c1.isEmpty && n.c2.isEmpty && n.c3.isEmpty && n.c4.isEmpty && n.c5.isEmpty && n.c6.isEmpty && n.c7.isEmpty &&
-    n.c8.isEmpty && n.c9.isEmpty && n.c10.isEmpty && n.c11.isEmpty && n.c12.isEmpty && n.c13.isEmpty && n.c14.isEmpty && n.c15.isEmpty
+  @ghost
+  def lemmaFillApply[T](n: BigInt, x: T, i: BigInt): Unit = {
+    require(0 <= i && i < n)
+    decreases(n)
+    if (i > 0) lemmaFillApply(n - 1, x, i - 1)
+  }.ensuring(_ => List.fill(n)(x)(i) == x)
 
   @ghost
   def lemmaWithChild[B](n: NNode[B], i: Long, c: NTrie[B], j: Long): Unit = {
     require(0L <= i && i < 16L && 0L <= j && j < 16L)
+    lemmaUpdatedApply(n.cs.list, BigInt(i), c, BigInt(j))
   }.ensuring(_ => child(withChild(n, i, c), j) == (if (i == j) c else child(n, j)))
+
+  @ghost
+  def lemmaEmptyNodeChild[B](i: Long): Unit = {
+    require(0L <= i && i < 16L)
+    lemmaFillApply[NTrie[B]](16, NEmpty[B](), BigInt(i))
+  }.ensuring(_ => child(emptyNode[B], i) == NEmpty[B]())
+
+  @ghost
+  def lemmaEmptyChild[B](n: NNode[B], i: Long): Unit = {
+    require(isEmptyNode(n) && 0L <= i && i < 16L)
+    ListSpecs.applyForAll(n.cs.list, BigInt(i), (t: NTrie[B]) => t.isEmpty)
+  }.ensuring(_ => child(n, i).isEmpty)
 
   // ----------- Invariant and model -----------------------------------------
 
@@ -106,100 +96,73 @@ object NTrie {
   @ghost
   def valid[B](t: NTrie[B], pre: Long, s: Long): Boolean = {
     require(validPos(s))
-    decreases(s + 4L)
+    decreases(s + 4L, BigInt(17))
     t match {
       case NEmpty() => true
       case NLeaf(k, _) => inPos(k, pre, s)
-      case n: NNode[B] => validShift(s) &&
-        valid(n.c0, childPre(pre, 0L, s), s - 4L) &&
-        valid(n.c1, childPre(pre, 1L, s), s - 4L) &&
-        valid(n.c2, childPre(pre, 2L, s), s - 4L) &&
-        valid(n.c3, childPre(pre, 3L, s), s - 4L) &&
-        valid(n.c4, childPre(pre, 4L, s), s - 4L) &&
-        valid(n.c5, childPre(pre, 5L, s), s - 4L) &&
-        valid(n.c6, childPre(pre, 6L, s), s - 4L) &&
-        valid(n.c7, childPre(pre, 7L, s), s - 4L) &&
-        valid(n.c8, childPre(pre, 8L, s), s - 4L) &&
-        valid(n.c9, childPre(pre, 9L, s), s - 4L) &&
-        valid(n.c10, childPre(pre, 10L, s), s - 4L) &&
-        valid(n.c11, childPre(pre, 11L, s), s - 4L) &&
-        valid(n.c12, childPre(pre, 12L, s), s - 4L) &&
-        valid(n.c13, childPre(pre, 13L, s), s - 4L) &&
-        valid(n.c14, childPre(pre, 14L, s), s - 4L) &&
-        valid(n.c15, childPre(pre, 15L, s), s - 4L)
+      case n: NNode[B] => validShift(s) && validFrom(n, pre, s, 0L)
     }
   }
 
+  /** Whether the children `i` to 15 of `n` are valid at their positions. */
   @ghost
-  def toList[B](t: NTrie[B]): List[(Long, B)] = {
+  def validFrom[B](n: NNode[B], pre: Long, s: Long, i: Long): Boolean = {
+    require(validShift(s) && 0L <= i && i <= 16L)
+    decreases(s + 4L, BigInt(16) - BigInt(i))
+    i == 16L || (valid(child(n, i), childPre(pre, i, s), s - 4L) && validFrom(n, pre, s, i + 1L))
+  }
+
+  /** The bindings of `t`, a trie at a position of shift `s`. */
+  @ghost
+  def toList[B](t: NTrie[B], s: Long): List[(Long, B)] = {
+    require(validPos(s))
+    decreases(s + 4L, BigInt(17))
     t match {
       case NEmpty() => Nil[(Long, B)]()
       case NLeaf(k, v) => Cons((k, v), Nil[(Long, B)]())
-      case n: NNode[B] => toList(n.c0) ++ (toList(n.c1) ++ (toList(n.c2) ++ (toList(n.c3) ++ (toList(n.c4) ++ (toList(n.c5) ++ (toList(n.c6) ++ (toList(n.c7) ++ (toList(n.c8) ++ (toList(n.c9) ++ (toList(n.c10) ++ (toList(n.c11) ++ (toList(n.c12) ++ (toList(n.c13) ++ (toList(n.c14) ++ (toList(n.c15))))))))))))))))
+      case n: NNode[B] => if (validShift(s)) restFrom(n, 0L, s) else Nil[(Long, B)]()
     }
   }
 
   /** The bindings of the children `i` to 15 of `n`. */
   @ghost
-  def restFrom[B](n: NNode[B], i: Long): List[(Long, B)] = {
-    require(0L <= i && i < 16L)
-    decreases(16L - i)
-    if (i == 15L) toList(child(n, 15L)) else toList(child(n, i)) ++ restFrom(n, i + 1L)
+  def restFrom[B](n: NNode[B], i: Long, s: Long): List[(Long, B)] = {
+    require(validShift(s) && 0L <= i && i < 16L)
+    decreases(s + 4L, BigInt(16) - BigInt(i))
+    if (i == 15L) toList(child(n, 15L), s - 4L) else toList(child(n, i), s - 4L) ++ restFrom(n, i + 1L, s)
   }
 
   @ghost
-  def lemmaToListRest[B](n: NNode[B]): Unit = {
-    val r15 = toList(n.c15)
-    check(restFrom(n, 15L) == r15)
-    val r14 = toList(n.c14) ++ r15
-    check(restFrom(n, 14L) == r14)
-    val r13 = toList(n.c13) ++ r14
-    check(restFrom(n, 13L) == r13)
-    val r12 = toList(n.c12) ++ r13
-    check(restFrom(n, 12L) == r12)
-    val r11 = toList(n.c11) ++ r12
-    check(restFrom(n, 11L) == r11)
-    val r10 = toList(n.c10) ++ r11
-    check(restFrom(n, 10L) == r10)
-    val r9 = toList(n.c9) ++ r10
-    check(restFrom(n, 9L) == r9)
-    val r8 = toList(n.c8) ++ r9
-    check(restFrom(n, 8L) == r8)
-    val r7 = toList(n.c7) ++ r8
-    check(restFrom(n, 7L) == r7)
-    val r6 = toList(n.c6) ++ r7
-    check(restFrom(n, 6L) == r6)
-    val r5 = toList(n.c5) ++ r6
-    check(restFrom(n, 5L) == r5)
-    val r4 = toList(n.c4) ++ r5
-    check(restFrom(n, 4L) == r4)
-    val r3 = toList(n.c3) ++ r4
-    check(restFrom(n, 3L) == r3)
-    val r2 = toList(n.c2) ++ r3
-    check(restFrom(n, 2L) == r2)
-    val r1 = toList(n.c1) ++ r2
-    check(restFrom(n, 1L) == r1)
-    val r0 = toList(n.c0) ++ r1
-    check(restFrom(n, 0L) == r0)
-    check(toList(n) == r0)
-  }.ensuring(_ => toList(n) == restFrom(n, 0L))
+  def lemmaToListRest[B](n: NNode[B], s: Long): Unit = {
+    require(validShift(s))
+  }.ensuring(_ => toList(n, s) == restFrom(n, 0L, s))
 
   /** The bindings of a node whose only child is `c`. */
   @ghost
-  def lemmaRestSingle[B](c: NTrie[B], i: Long, j: Long): Unit = {
-    require(0L <= i && i < 16L && 0L <= j && j < 16L)
+  def lemmaRestSingle[B](c: NTrie[B], i: Long, j: Long, s: Long): Unit = {
+    require(validShift(s) && 0L <= i && i < 16L && 0L <= j && j < 16L)
     decreases(16L - j)
     lemmaWithChild(emptyNode[B], i, c, j)
+    lemmaEmptyNodeChild[B](j)
     if (j < 15L) {
-      lemmaRestSingle(c, i, j + 1L)
-      if (j == i) ListSpecs.rightUnitAppend(toList(c))
+      lemmaRestSingle(c, i, j + 1L, s)
+      if (j == i) ListSpecs.rightUnitAppend(toList(c, s - 4L))
     }
-  }.ensuring(_ => restFrom(withChild(emptyNode[B], i, c), j) == (if (j <= i) toList(c) else Nil[(Long, B)]()))
+  }.ensuring(_ => restFrom(withChild(emptyNode[B], i, c), j, s) == (if (j <= i) toList(c, s - 4L) else Nil[(Long, B)]()))
 
   @ghost
-  def lemmaEmptyNode[B](n: NNode[B]): Unit = {
-    require(isEmptyNode(n))
-  }.ensuring(_ => toList(n) == Nil[(Long, B)]())
+  def lemmaEmptyRest[B](n: NNode[B], j: Long, s: Long): Unit = {
+    require(validShift(s) && isEmptyNode(n) && 0L <= j && j < 16L)
+    decreases(16L - j)
+    lemmaEmptyChild(n, j)
+    if (j < 15L) lemmaEmptyRest(n, j + 1L, s)
+  }.ensuring(_ => restFrom(n, j, s) == Nil[(Long, B)]())
+
+  @ghost
+  def lemmaEmptyNode[B](n: NNode[B], s: Long): Unit = {
+    require(validShift(s) && isEmptyNode(n))
+    lemmaEmptyRest(n, 0L, s)
+  }.ensuring(_ => toList(n, s) == Nil[(Long, B)]())
 
   // ----------- Shape: sorted, and within the position -----------------------
 
@@ -209,51 +172,83 @@ object NTrie {
     isStrictlySorted(l) && (l.isEmpty || (inPos(l.head._1, pre, s) && inPos(l.last._1, pre, s)))
   }
 
+  /** Whether the bindings of the children `i` to 15 of `n` are sorted and within their positions. */
+  @ghost
+  def shapedFrom[B](n: NNode[B], pre: Long, s: Long, i: Long): Boolean = {
+    require(validShift(s) && 0L <= i && i <= 16L)
+    decreases(BigInt(16) - BigInt(i))
+    i == 16L || (shapeOk(toList(child(n, i), s - 4L), childPre(pre, i, s), s - 4L) && shapedFrom(n, pre, s, i + 1L))
+  }
+
   @ghost
   def childrenShaped[B](n: NNode[B], pre: Long, s: Long): Boolean = {
     require(validShift(s))
-    shapeOk(toList(n.c0), childPre(pre, 0L, s), s - 4L) &&
-    shapeOk(toList(n.c1), childPre(pre, 1L, s), s - 4L) &&
-    shapeOk(toList(n.c2), childPre(pre, 2L, s), s - 4L) &&
-    shapeOk(toList(n.c3), childPre(pre, 3L, s), s - 4L) &&
-    shapeOk(toList(n.c4), childPre(pre, 4L, s), s - 4L) &&
-    shapeOk(toList(n.c5), childPre(pre, 5L, s), s - 4L) &&
-    shapeOk(toList(n.c6), childPre(pre, 6L, s), s - 4L) &&
-    shapeOk(toList(n.c7), childPre(pre, 7L, s), s - 4L) &&
-    shapeOk(toList(n.c8), childPre(pre, 8L, s), s - 4L) &&
-    shapeOk(toList(n.c9), childPre(pre, 9L, s), s - 4L) &&
-    shapeOk(toList(n.c10), childPre(pre, 10L, s), s - 4L) &&
-    shapeOk(toList(n.c11), childPre(pre, 11L, s), s - 4L) &&
-    shapeOk(toList(n.c12), childPre(pre, 12L, s), s - 4L) &&
-    shapeOk(toList(n.c13), childPre(pre, 13L, s), s - 4L) &&
-    shapeOk(toList(n.c14), childPre(pre, 14L, s), s - 4L) &&
-    shapeOk(toList(n.c15), childPre(pre, 15L, s), s - 4L)
+    shapedFrom(n, pre, s, 0L)
   }
+
+  @ghost
+  def lemmaShapedFromChild[B](n: NNode[B], pre: Long, s: Long, j: Long, i: Long): Unit = {
+    require(validShift(s) && 0L <= j && j <= i && i < 16L && shapedFrom(n, pre, s, j))
+    decreases(BigInt(i) - BigInt(j))
+    if (j < i) lemmaShapedFromChild(n, pre, s, j + 1L, i)
+  }.ensuring(_ => shapeOk(toList(child(n, i), s - 4L), childPre(pre, i, s), s - 4L))
 
   @ghost
   def lemmaChildShaped[B](n: NNode[B], pre: Long, s: Long, i: Long): Unit = {
     require(validShift(s) && childrenShaped(n, pre, s) && 0L <= i && i < 16L)
-  }.ensuring(_ => shapeOk(toList(child(n, i)), childPre(pre, i, s), s - 4L))
+    lemmaShapedFromChild(n, pre, s, 0L, i)
+  }.ensuring(_ => shapeOk(toList(child(n, i), s - 4L), childPre(pre, i, s), s - 4L))
+
+  @ghost
+  def lemmaValidFromChild[B](n: NNode[B], pre: Long, s: Long, j: Long, i: Long): Unit = {
+    require(validShift(s) && 0L <= j && j <= i && i < 16L && validFrom(n, pre, s, j))
+    decreases(BigInt(i) - BigInt(j))
+    if (j < i) lemmaValidFromChild(n, pre, s, j + 1L, i)
+  }.ensuring(_ => valid(child(n, i), childPre(pre, i, s), s - 4L))
 
   @ghost
   def lemmaValidChild[B](n: NNode[B], pre: Long, s: Long, i: Long): Unit = {
     require(validShift(s) && valid(n, pre, s) && 0L <= i && i < 16L)
+    lemmaValidFromChild(n, pre, s, 0L, i)
   }.ensuring(_ => valid(child(n, i), childPre(pre, i, s), s - 4L))
+
+  @ghost
+  def lemmaValidFromWithChild[B](n: NNode[B], pre: Long, s: Long, i: Long, c: NTrie[B], j: Long): Unit = {
+    require(validShift(s) && 0L <= i && i < 16L && 0L <= j && j <= 16L && validFrom(n, pre, s, j))
+    require(valid(c, childPre(pre, i, s), s - 4L))
+    decreases(BigInt(16) - BigInt(j))
+    if (j < 16L) {
+      lemmaWithChild(n, i, c, j)
+      lemmaValidFromWithChild(n, pre, s, i, c, j + 1L)
+    }
+  }.ensuring(_ => validFrom(withChild(n, i, c), pre, s, j))
 
   @ghost
   def lemmaValidWithChild[B](n: NNode[B], pre: Long, s: Long, i: Long, c: NTrie[B]): Unit = {
     require(validShift(s) && valid(n, pre, s) && 0L <= i && i < 16L && valid(c, childPre(pre, i, s), s - 4L))
+    lemmaValidFromWithChild(n, pre, s, i, c, 0L)
   }.ensuring(_ => valid(withChild(n, i, c), pre, s))
+
+  @ghost
+  def lemmaValidFromEmptyNode[B](pre: Long, s: Long, j: Long): Unit = {
+    require(validShift(s) && 0L <= j && j <= 16L)
+    decreases(BigInt(16) - BigInt(j))
+    if (j < 16L) {
+      lemmaEmptyNodeChild[B](j)
+      lemmaValidFromEmptyNode[B](pre, s, j + 1L)
+    }
+  }.ensuring(_ => validFrom(emptyNode[B], pre, s, j))
 
   @ghost
   def lemmaValidEmptyNode[B](pre: Long, s: Long): Unit = {
     require(validShift(s))
+    lemmaValidFromEmptyNode[B](pre, s, 0L)
   }.ensuring(_ => valid(emptyNode[B], pre, s))
 
   @ghost
   def restOk[B](n: NNode[B], pre: Long, s: Long, i: Long): Boolean = {
     require(validShift(s) && 0L <= i && i < 16L)
-    val r = restFrom(n, i)
+    val r = restFrom(n, i, s)
     isStrictlySorted(r) && (r.isEmpty || (inPos(r.head._1, pre, s) && i <= idx(r.head._1, s) && inPos(r.last._1, pre, s)))
   }
 
@@ -262,14 +257,14 @@ object NTrie {
     require(validShift(s) && aligned(pre, s) && childrenShaped(n, pre, s) && 0L <= i && i < 16L)
     decreases(16L - i)
     lemmaChildShaped(n, pre, s, i)
-    val c = toList(child(n, i))
+    val c = toList(child(n, i), s - 4L)
     if (c.nonEmpty) {
       lemmaFromChild(c.head._1, pre, s, i)
       lemmaFromChild(c.last._1, pre, s, i)
     }
     if (i < 15L) {
       lemmaRest(n, pre, s, i + 1L)
-      val r = restFrom(n, i + 1L)
+      val r = restFrom(n, i + 1L, s)
       if (c.nonEmpty && r.nonEmpty) {
         lemmaOrdered(c.last._1, r.head._1, pre, s)
         lemmaConcatHead(c, r)
@@ -283,51 +278,30 @@ object NTrie {
   @ghost
   def lemmaShape[B](t: NTrie[B], pre: Long, s: Long): Unit = {
     require(validPos(s) && aligned(pre, s) && valid(t, pre, s))
-    decreases(s + 4L)
+    decreases(s + 4L, BigInt(17))
     t match {
       case NEmpty() => ()
       case NLeaf(_, _) => ()
       case n: NNode[B] =>
-        lemmaChildAligned(pre, s, 0L)
-        lemmaShape(n.c0, childPre(pre, 0L, s), s - 4L)
-        lemmaChildAligned(pre, s, 1L)
-        lemmaShape(n.c1, childPre(pre, 1L, s), s - 4L)
-        lemmaChildAligned(pre, s, 2L)
-        lemmaShape(n.c2, childPre(pre, 2L, s), s - 4L)
-        lemmaChildAligned(pre, s, 3L)
-        lemmaShape(n.c3, childPre(pre, 3L, s), s - 4L)
-        lemmaChildAligned(pre, s, 4L)
-        lemmaShape(n.c4, childPre(pre, 4L, s), s - 4L)
-        lemmaChildAligned(pre, s, 5L)
-        lemmaShape(n.c5, childPre(pre, 5L, s), s - 4L)
-        lemmaChildAligned(pre, s, 6L)
-        lemmaShape(n.c6, childPre(pre, 6L, s), s - 4L)
-        lemmaChildAligned(pre, s, 7L)
-        lemmaShape(n.c7, childPre(pre, 7L, s), s - 4L)
-        lemmaChildAligned(pre, s, 8L)
-        lemmaShape(n.c8, childPre(pre, 8L, s), s - 4L)
-        lemmaChildAligned(pre, s, 9L)
-        lemmaShape(n.c9, childPre(pre, 9L, s), s - 4L)
-        lemmaChildAligned(pre, s, 10L)
-        lemmaShape(n.c10, childPre(pre, 10L, s), s - 4L)
-        lemmaChildAligned(pre, s, 11L)
-        lemmaShape(n.c11, childPre(pre, 11L, s), s - 4L)
-        lemmaChildAligned(pre, s, 12L)
-        lemmaShape(n.c12, childPre(pre, 12L, s), s - 4L)
-        lemmaChildAligned(pre, s, 13L)
-        lemmaShape(n.c13, childPre(pre, 13L, s), s - 4L)
-        lemmaChildAligned(pre, s, 14L)
-        lemmaShape(n.c14, childPre(pre, 14L, s), s - 4L)
-        lemmaChildAligned(pre, s, 15L)
-        lemmaShape(n.c15, childPre(pre, 15L, s), s - 4L)
-        check(childrenShaped(n, pre, s))
+        lemmaShapeFrom(n, pre, s, 0L)
         lemmaRest(n, pre, s, 0L)
-        lemmaToListRest(n)
+        lemmaToListRest(n, s)
     }
-  }.ensuring(_ => shapeOk(toList(t), pre, s) && (t match {
+  }.ensuring(_ => shapeOk(toList(t, s), pre, s) && (t match {
     case n: NNode[B] => childrenShaped(n, pre, s)
     case _ => true
   }))
+
+  @ghost
+  def lemmaShapeFrom[B](n: NNode[B], pre: Long, s: Long, j: Long): Unit = {
+    require(validShift(s) && aligned(pre, s) && 0L <= j && j <= 16L && validFrom(n, pre, s, j))
+    decreases(s + 4L, BigInt(16) - BigInt(j))
+    if (j < 16L) {
+      lemmaChildAligned(pre, s, j)
+      lemmaShape(child(n, j), childPre(pre, j, s), s - 4L)
+      lemmaShapeFrom(n, pre, s, j + 1L)
+    }
+  }.ensuring(_ => shapedFrom(n, pre, s, j))
 
   // ----------- Lookup, insertion and removal in the children of a node --------
 
@@ -337,107 +311,108 @@ object NTrie {
     require(0L <= j && j <= idx(k, s))
     decreases(16L - j)
     val i = idx(k, s)
+    lemmaChildShaped(n, pre, s, i)
     lemmaRest(n, pre, s, j)
     lemmaChildShaped(n, pre, s, j)
-    val c = toList(child(n, j))
+    val c = toList(child(n, j), s - 4L)
     if (j < i) {
       lemmaGetRest(n, pre, s, k, j + 1L)
       lemmaRest(n, pre, s, j + 1L)
       if (c.nonEmpty) {
         lemmaFromChild(c.last._1, pre, s, j)
         lemmaOrdered(c.last._1, k, pre, s)
-        lemmaHiGR(c, restFrom(n, j + 1L), k)
+        lemmaHiGR(c, restFrom(n, j + 1L, s), k)
       }
     } else if (j < 15L) {
       lemmaRest(n, pre, s, j + 1L)
-      val r = restFrom(n, j + 1L)
+      val r = restFrom(n, j + 1L, s)
       if (r.nonEmpty) {
         lemmaOrdered(k, r.head._1, pre, s)
         lemmaLoGR(c, r, k)
       } else ListSpecs.rightUnitAppend(c)
     }
-  }.ensuring(_ => getValueByKey(restFrom(n, j), k) == getValueByKey(toList(child(n, idx(k, s))), k))
+  }.ensuring(_ => getValueByKey(restFrom(n, j, s), k) == getValueByKey(toList(child(n, idx(k, s)), s - 4L), k))
 
   /** The children after the changed one are unchanged. */
   @ghost
-  def lemmaRestSame[B](n: NNode[B], i: Long, c: NTrie[B], j: Long): Unit = {
-    require(0L <= i && i < j && j < 16L)
+  def lemmaRestSame[B](n: NNode[B], i: Long, c: NTrie[B], j: Long, s: Long): Unit = {
+    require(validShift(s) && 0L <= i && i < j && j < 16L)
     decreases(16L - j)
     lemmaWithChild(n, i, c, j)
-    if (j < 15L) lemmaRestSame(n, i, c, j + 1L)
-  }.ensuring(_ => restFrom(withChild(n, i, c), j) == restFrom(n, j))
+    if (j < 15L) lemmaRestSame(n, i, c, j + 1L, s)
+  }.ensuring(_ => restFrom(withChild(n, i, c), j, s) == restFrom(n, j, s))
 
   @ghost
   def lemmaUpdRest[B](n: NNode[B], c2: NTrie[B], pre: Long, s: Long, k: Long, v: B, j: Long): Unit = {
     require(validShift(s) && aligned(pre, s) && childrenShaped(n, pre, s) && inPos(k, pre, s))
     require(0L <= j && j <= idx(k, s))
-    require(isStrictlySorted(toList(child(n, idx(k, s)))) &&
-      toList(c2) == insertStrictlySorted(toList(child(n, idx(k, s))), k, v))
+    require(isStrictlySorted(toList(child(n, idx(k, s)), s - 4L)) &&
+      toList(c2, s - 4L) == insertStrictlySorted(toList(child(n, idx(k, s)), s - 4L), k, v))
     decreases(16L - j)
     val i = idx(k, s)
     val n2 = withChild(n, i, c2)
     lemmaWithChild(n, i, c2, j)
     lemmaRest(n, pre, s, j)
     lemmaChildShaped(n, pre, s, j)
-    val c = toList(child(n, j))
+    val c = toList(child(n, j), s - 4L)
     if (j < i) {
       lemmaUpdRest(n, c2, pre, s, k, v, j + 1L)
       lemmaRest(n, pre, s, j + 1L)
       if (c.nonEmpty) {
         lemmaFromChild(c.last._1, pre, s, j)
         lemmaOrdered(c.last._1, k, pre, s)
-        lemmaHi(c, restFrom(n, j + 1L), k, v)
+        lemmaHi(c, restFrom(n, j + 1L, s), k, v)
       }
     } else if (j < 15L) {
-      lemmaRestSame(n, i, c2, j + 1L)
+      lemmaRestSame(n, i, c2, j + 1L, s)
       lemmaRest(n, pre, s, j + 1L)
-      val r = restFrom(n, j + 1L)
+      val r = restFrom(n, j + 1L, s)
       if (r.nonEmpty) {
         lemmaOrdered(k, r.head._1, pre, s)
         lemmaLo(c, r, k, v)
       } else {
         ListSpecs.rightUnitAppend(c)
-        ListSpecs.rightUnitAppend(toList(c2))
+        ListSpecs.rightUnitAppend(toList(c2, s - 4L))
       }
     }
-  }.ensuring(_ => isStrictlySorted(restFrom(n, j)) &&
-    restFrom(withChild(n, idx(k, s), c2), j) == insertStrictlySorted(restFrom(n, j), k, v))
+  }.ensuring(_ => isStrictlySorted(restFrom(n, j, s)) &&
+    restFrom(withChild(n, idx(k, s), c2), j, s) == insertStrictlySorted(restFrom(n, j, s), k, v))
 
   @ghost
   def lemmaRemRest[B](n: NNode[B], c2: NTrie[B], pre: Long, s: Long, k: Long, j: Long): Unit = {
     require(validShift(s) && aligned(pre, s) && childrenShaped(n, pre, s) && inPos(k, pre, s))
     require(0L <= j && j <= idx(k, s))
-    require(isStrictlySorted(toList(child(n, idx(k, s)))) &&
-      toList(c2) == removeStrictlySorted(toList(child(n, idx(k, s))), k))
+    require(isStrictlySorted(toList(child(n, idx(k, s)), s - 4L)) &&
+      toList(c2, s - 4L) == removeStrictlySorted(toList(child(n, idx(k, s)), s - 4L), k))
     decreases(16L - j)
     val i = idx(k, s)
     val n2 = withChild(n, i, c2)
     lemmaWithChild(n, i, c2, j)
     lemmaRest(n, pre, s, j)
     lemmaChildShaped(n, pre, s, j)
-    val c = toList(child(n, j))
+    val c = toList(child(n, j), s - 4L)
     if (j < i) {
       lemmaRemRest(n, c2, pre, s, k, j + 1L)
       lemmaRest(n, pre, s, j + 1L)
       if (c.nonEmpty) {
         lemmaFromChild(c.last._1, pre, s, j)
         lemmaOrdered(c.last._1, k, pre, s)
-        lemmaHiGR(c, restFrom(n, j + 1L), k)
+        lemmaHiGR(c, restFrom(n, j + 1L, s), k)
       }
     } else if (j < 15L) {
-      lemmaRestSame(n, i, c2, j + 1L)
+      lemmaRestSame(n, i, c2, j + 1L, s)
       lemmaRest(n, pre, s, j + 1L)
-      val r = restFrom(n, j + 1L)
+      val r = restFrom(n, j + 1L, s)
       if (r.nonEmpty) {
         lemmaOrdered(k, r.head._1, pre, s)
         lemmaLoGR(c, r, k)
       } else {
         ListSpecs.rightUnitAppend(c)
-        ListSpecs.rightUnitAppend(toList(c2))
+        ListSpecs.rightUnitAppend(toList(c2, s - 4L))
       }
     }
-  }.ensuring(_ => isStrictlySorted(restFrom(n, j)) &&
-    restFrom(withChild(n, idx(k, s), c2), j) == removeStrictlySorted(restFrom(n, j), k))
+  }.ensuring(_ => isStrictlySorted(restFrom(n, j, s)) &&
+    restFrom(withChild(n, idx(k, s), c2), j, s) == removeStrictlySorted(restFrom(n, j, s), k))
 
   // ----------- Operations at a position ---------------------------------------
 
@@ -454,11 +429,11 @@ object NTrie {
           lemmaToChild(k, pre, s)
           lemmaValidChild(n, pre, s, i)
           lemmaGetRest(n, pre, s, k, 0L)
-          lemmaToListRest(n)
+          lemmaToListRest(n, s)
         })
         getAt(child(n, i), k, childPre(pre, i, s), s - 4L)
     }
-  }.ensuring(res => isStrictlySorted(toList(t)) && res == getValueByKey(toList(t), k))
+  }.ensuring(res => isStrictlySorted(toList(t, s)) && res == getValueByKey(toList(t, s), k))
 
   /** A node at (pre, s) over two different keys of the position. */
   def split[B](k1: Long, v1: B, k2: Long, v2: B, @ghost pre: Long, s: Long): NNode[B] = {
@@ -477,8 +452,8 @@ object NTrie {
       val res = withChild(emptyNode[B], i1, m)
       ghostExpr({
         lemmaValidWithChild(emptyNode[B], pre, s, i1, m)
-        lemmaToListRest(res)
-        lemmaRestSingle(m, i1, 0L)
+        lemmaToListRest(res, s)
+        lemmaRestSingle(m, i1, 0L, s)
       })
       res
     } else {
@@ -489,17 +464,17 @@ object NTrie {
       ghostExpr({
         lemmaValidWithChild(emptyNode[B], pre, s, i2, l2)
         lemmaValidWithChild(m, pre, s, i1, l1)
-        lemmaToListRest(m)
-        lemmaRestSingle(l2, i2, 0L)
+        lemmaToListRest(m, s)
+        lemmaRestSingle(l2, i2, 0L, s)
         lemmaWithChild(emptyNode[B], i2, l2, i1)
         lemmaShape(m, pre, s)
         lemmaUpdRest(m, l1, pre, s, k1, v1, 0L)
-        lemmaToListRest(res)
+        lemmaToListRest(res, s)
       })
       res
     }
   }.ensuring(res => valid(res, pre, s) &&
-    toList(res) == insertStrictlySorted(Cons((k2, v2), Nil[(Long, B)]()), k1, v1))
+    toList(res, s) == insertStrictlySorted(Cons((k2, v2), Nil[(Long, B)]()), k1, v1))
 
   /** The bindings `l` once the binding of `k` is set to `f` of its current value, or removed where `f` gives
     * `None`.
@@ -521,31 +496,31 @@ object NTrie {
     t match {
       case NEmpty() =>
         ghostExpr({
-          check(getValueByKey(toList(t), k) == None[B]())
-          check(removeStrictlySorted(toList(t), k) == toList(t))
+          check(getValueByKey(toList(t, s), k) == None[B]())
+          check(removeStrictlySorted(toList(t, s), k) == toList(t, s))
         })
         f(None[B]()) match {
           case Some(b) =>
-            ghostExpr(check(insertStrictlySorted(toList(t), k, b) == Cons((k, b), Nil[(Long, B)]())))
+            ghostExpr(check(insertStrictlySorted(toList(t, s), k, b) == Cons((k, b), Nil[(Long, B)]())))
             NLeaf(k, b)
           case None() => t
         }
       case NLeaf(k2, v2) =>
         if (k == k2) {
           ghostExpr({
-            check(getValueByKey(toList(t), k) == Some[B](v2))
-            check(removeStrictlySorted(toList(t), k) == Nil[(Long, B)]())
+            check(getValueByKey(toList(t, s), k) == Some[B](v2))
+            check(removeStrictlySorted(toList(t, s), k) == Nil[(Long, B)]())
           })
           f(Some(v2)) match {
             case Some(b) =>
-              ghostExpr(check(insertStrictlySorted(toList(t), k, b) == Cons((k, b), Nil[(Long, B)]())))
+              ghostExpr(check(insertStrictlySorted(toList(t, s), k, b) == Cons((k, b), Nil[(Long, B)]())))
               NLeaf(k, b)
             case None() => NEmpty[B]()
           }
         } else {
           ghostExpr({
-            check(getValueByKey(toList(t), k) == None[B]())
-            check(removeStrictlySorted(toList(t), k) == toList(t))
+            check(getValueByKey(toList(t, s), k) == None[B]())
+            check(removeStrictlySorted(toList(t, s), k) == toList(t, s))
           })
           f(None[B]()) match {
             case Some(b) => split(k, b, k2, v2, pre, s)
@@ -564,22 +539,26 @@ object NTrie {
           lemmaValidWithChild(n, pre, s, i, c2)
           lemmaChildShaped(n, pre, s, i)
           lemmaGetRest(n, pre, s, k, 0L)
-          lemmaToListRest(n)
-          lemmaToListRest(n2)
-          f(getValueByKey(toList(child(n, i)), k)) match {
+          lemmaToListRest(n, s)
+          lemmaToListRest(n2, s)
+          f(getValueByKey(toList(child(n, i), s - 4L), k)) match {
             case Some(b) => lemmaUpdRest(n, c2, pre, s, k, b, 0L)
             case None() => lemmaRemRest(n, c2, pre, s, k, 0L)
           }
         })
         if (c2.isEmpty && isEmptyNode(n2)) {
-          ghostExpr(lemmaEmptyNode(n2))
+          ghostExpr(lemmaEmptyNode(n2, s))
           NEmpty[B]()
         } else n2
     }
-  }.ensuring(res => valid(res, pre, s) && isStrictlySorted(toList(t)) &&
-    toList(res) == modifiedList(toList(t), k, f))
+  }.ensuring(res => valid(res, pre, s) && isStrictlySorted(toList(t, s)) &&
+    toList(res, s) == modifiedList(toList(t, s), k, f))
 
   // ----------- Operations at the root -----------------------------------------
+
+  /** The bindings of a trie at the root. */
+  @ghost
+  def toList[B](t: NTrie[B]): List[(Long, B)] = toList(t, 60L)
 
   @ghost
   def validRoot[B](t: NTrie[B]): Boolean = valid(t, 0L, 60L)

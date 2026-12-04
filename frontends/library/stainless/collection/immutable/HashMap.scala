@@ -11,6 +11,7 @@ import stainless.lang.{ghost => ghostExpr, _}
 import stainless.proof.check
 import stainless.math.wrapping
 import HashMapLemmas._
+import NibbleBits.{validPos, validShift}
 
 /** A persistent hash map: a trie on the hashes of the keys (`NTrie`), whose leaves hold the bindings of the keys
   * that share a hash. `empty` mixes the hashes it is given (`MixedHash`), so that the trie stays shallow.
@@ -236,7 +237,7 @@ case class HashMap[K, V](root: NTrie[List[(K, V)]], hashF: Hashable[K]) {
   def toList: List[(K, V)] = {
     require(valid)
     ghostExpr(HashMap.lemmaExtractMapFlat(NTrie.toList(root), hashF))
-    HashMap.bindingsAt(root, Nil[(K, V)]())
+    HashMap.bindingsAt(root, Nil[(K, V)](), 60L)
   }.ensuring(res => res == map.toList)
 
   /** The number of bindings, in time linear in it. */
@@ -246,7 +247,7 @@ case class HashMap[K, V](root: NTrie[List[(K, V)]], hashF: Hashable[K]) {
       HashMap.lemmaExtractMapFlat(NTrie.toList(root), hashF)
       HashMap.lemmaFlatSize(NTrie.toList(root), Nil[(K, V)]())
     })
-    HashMap.sizeAt(root)
+    HashMap.sizeAt(root, 60L)
   }.ensuring(res => res == map.toList.size)
 }
 
@@ -304,48 +305,28 @@ object HashMap {
     }
   }.ensuring(_ => flat(l1 ++ l2, acc) == flat(l1, flat(l2, acc)))
 
-  /** The bindings of the buckets of `t`, before `acc`. */
-  def bindingsAt[K, V](t: NTrie[List[(K, V)]], acc: List[(K, V)]): List[(K, V)] = {
+  /** The bindings of the buckets of `t`, a trie at a position of shift `s`, before `acc`. */
+  def bindingsAt[K, V](t: NTrie[List[(K, V)]], acc: List[(K, V)], s: Long): List[(K, V)] = {
+    require(validPos(s))
+    decreases(s + 4L, BigInt(17))
     t match {
       case NEmpty() => acc
       case NLeaf(_, b) => revApp(b, acc)
-      case n: NNode[List[(K, V)]] =>
-      val r15 = bindingsAt(n.c15, acc)
-      val r14 = bindingsAt(n.c14, r15)
-      val r13 = bindingsAt(n.c13, r14)
-      val r12 = bindingsAt(n.c12, r13)
-      val r11 = bindingsAt(n.c11, r12)
-      val r10 = bindingsAt(n.c10, r11)
-      val r9 = bindingsAt(n.c9, r10)
-      val r8 = bindingsAt(n.c8, r9)
-      val r7 = bindingsAt(n.c7, r8)
-      val r6 = bindingsAt(n.c6, r7)
-      val r5 = bindingsAt(n.c5, r6)
-      val r4 = bindingsAt(n.c4, r5)
-      val r3 = bindingsAt(n.c3, r4)
-      val r2 = bindingsAt(n.c2, r3)
-      val r1 = bindingsAt(n.c1, r2)
-      val r0 = bindingsAt(n.c0, r1)
-      ghostExpr({
-        lemmaFlatConcat(NTrie.toList(n.c0), NTrie.toList(n.c1) ++ (NTrie.toList(n.c2) ++ (NTrie.toList(n.c3) ++ (NTrie.toList(n.c4) ++ (NTrie.toList(n.c5) ++ (NTrie.toList(n.c6) ++ (NTrie.toList(n.c7) ++ (NTrie.toList(n.c8) ++ (NTrie.toList(n.c9) ++ (NTrie.toList(n.c10) ++ (NTrie.toList(n.c11) ++ (NTrie.toList(n.c12) ++ (NTrie.toList(n.c13) ++ (NTrie.toList(n.c14) ++ (NTrie.toList(n.c15))))))))))))))), acc)
-        lemmaFlatConcat(NTrie.toList(n.c1), NTrie.toList(n.c2) ++ (NTrie.toList(n.c3) ++ (NTrie.toList(n.c4) ++ (NTrie.toList(n.c5) ++ (NTrie.toList(n.c6) ++ (NTrie.toList(n.c7) ++ (NTrie.toList(n.c8) ++ (NTrie.toList(n.c9) ++ (NTrie.toList(n.c10) ++ (NTrie.toList(n.c11) ++ (NTrie.toList(n.c12) ++ (NTrie.toList(n.c13) ++ (NTrie.toList(n.c14) ++ (NTrie.toList(n.c15)))))))))))))), acc)
-        lemmaFlatConcat(NTrie.toList(n.c2), NTrie.toList(n.c3) ++ (NTrie.toList(n.c4) ++ (NTrie.toList(n.c5) ++ (NTrie.toList(n.c6) ++ (NTrie.toList(n.c7) ++ (NTrie.toList(n.c8) ++ (NTrie.toList(n.c9) ++ (NTrie.toList(n.c10) ++ (NTrie.toList(n.c11) ++ (NTrie.toList(n.c12) ++ (NTrie.toList(n.c13) ++ (NTrie.toList(n.c14) ++ (NTrie.toList(n.c15))))))))))))), acc)
-        lemmaFlatConcat(NTrie.toList(n.c3), NTrie.toList(n.c4) ++ (NTrie.toList(n.c5) ++ (NTrie.toList(n.c6) ++ (NTrie.toList(n.c7) ++ (NTrie.toList(n.c8) ++ (NTrie.toList(n.c9) ++ (NTrie.toList(n.c10) ++ (NTrie.toList(n.c11) ++ (NTrie.toList(n.c12) ++ (NTrie.toList(n.c13) ++ (NTrie.toList(n.c14) ++ (NTrie.toList(n.c15)))))))))))), acc)
-        lemmaFlatConcat(NTrie.toList(n.c4), NTrie.toList(n.c5) ++ (NTrie.toList(n.c6) ++ (NTrie.toList(n.c7) ++ (NTrie.toList(n.c8) ++ (NTrie.toList(n.c9) ++ (NTrie.toList(n.c10) ++ (NTrie.toList(n.c11) ++ (NTrie.toList(n.c12) ++ (NTrie.toList(n.c13) ++ (NTrie.toList(n.c14) ++ (NTrie.toList(n.c15))))))))))), acc)
-        lemmaFlatConcat(NTrie.toList(n.c5), NTrie.toList(n.c6) ++ (NTrie.toList(n.c7) ++ (NTrie.toList(n.c8) ++ (NTrie.toList(n.c9) ++ (NTrie.toList(n.c10) ++ (NTrie.toList(n.c11) ++ (NTrie.toList(n.c12) ++ (NTrie.toList(n.c13) ++ (NTrie.toList(n.c14) ++ (NTrie.toList(n.c15)))))))))), acc)
-        lemmaFlatConcat(NTrie.toList(n.c6), NTrie.toList(n.c7) ++ (NTrie.toList(n.c8) ++ (NTrie.toList(n.c9) ++ (NTrie.toList(n.c10) ++ (NTrie.toList(n.c11) ++ (NTrie.toList(n.c12) ++ (NTrie.toList(n.c13) ++ (NTrie.toList(n.c14) ++ (NTrie.toList(n.c15))))))))), acc)
-        lemmaFlatConcat(NTrie.toList(n.c7), NTrie.toList(n.c8) ++ (NTrie.toList(n.c9) ++ (NTrie.toList(n.c10) ++ (NTrie.toList(n.c11) ++ (NTrie.toList(n.c12) ++ (NTrie.toList(n.c13) ++ (NTrie.toList(n.c14) ++ (NTrie.toList(n.c15)))))))), acc)
-        lemmaFlatConcat(NTrie.toList(n.c8), NTrie.toList(n.c9) ++ (NTrie.toList(n.c10) ++ (NTrie.toList(n.c11) ++ (NTrie.toList(n.c12) ++ (NTrie.toList(n.c13) ++ (NTrie.toList(n.c14) ++ (NTrie.toList(n.c15))))))), acc)
-        lemmaFlatConcat(NTrie.toList(n.c9), NTrie.toList(n.c10) ++ (NTrie.toList(n.c11) ++ (NTrie.toList(n.c12) ++ (NTrie.toList(n.c13) ++ (NTrie.toList(n.c14) ++ (NTrie.toList(n.c15)))))), acc)
-        lemmaFlatConcat(NTrie.toList(n.c10), NTrie.toList(n.c11) ++ (NTrie.toList(n.c12) ++ (NTrie.toList(n.c13) ++ (NTrie.toList(n.c14) ++ (NTrie.toList(n.c15))))), acc)
-        lemmaFlatConcat(NTrie.toList(n.c11), NTrie.toList(n.c12) ++ (NTrie.toList(n.c13) ++ (NTrie.toList(n.c14) ++ (NTrie.toList(n.c15)))), acc)
-        lemmaFlatConcat(NTrie.toList(n.c12), NTrie.toList(n.c13) ++ (NTrie.toList(n.c14) ++ (NTrie.toList(n.c15))), acc)
-        lemmaFlatConcat(NTrie.toList(n.c13), NTrie.toList(n.c14) ++ (NTrie.toList(n.c15)), acc)
-        lemmaFlatConcat(NTrie.toList(n.c14), NTrie.toList(n.c15), acc)
-      })
-      r0
+      case n: NNode[List[(K, V)]] => if (validShift(s)) bindingsFrom(n, 0L, acc, s) else acc
     }
-  }.ensuring(res => res == flat(NTrie.toList(t), acc))
+  }.ensuring(res => res == flat(NTrie.toList(t, s), acc))
+
+  /** The bindings of the buckets of the children `i` to 15 of `n`, before `acc`. */
+  def bindingsFrom[K, V](n: NNode[List[(K, V)]], i: Long, acc: List[(K, V)], s: Long): List[(K, V)] = {
+    require(validShift(s) && 0L <= i && i < 16L)
+    decreases(s + 4L, BigInt(16) - BigInt(i))
+    if (i == 15L) bindingsAt(NTrie.child(n, 15L), acc, s - 4L)
+    else {
+      val rest = bindingsFrom(n, i + 1L, acc, s)
+      ghostExpr(lemmaFlatConcat(NTrie.toList(NTrie.child(n, i), s - 4L), NTrie.restFrom(n, i + 1L, s), acc))
+      bindingsAt(NTrie.child(n, i), rest, s - 4L)
+    }
+  }.ensuring(res => res == flat(NTrie.restFrom(n, i, s), acc))
 
   @ghost
   def bucketsSize[K, V](l: List[(Long, List[(K, V)])]): BigInt = {
@@ -366,47 +347,25 @@ object HashMap {
   }.ensuring(_ => bucketsSize(l1 ++ l2) == bucketsSize(l1) + bucketsSize(l2))
 
   /** The number of bindings in the buckets of `t`. */
-  def sizeAt[K, V](t: NTrie[List[(K, V)]]): BigInt = {
+  def sizeAt[K, V](t: NTrie[List[(K, V)]], s: Long): BigInt = {
+    require(validPos(s))
+    decreases(s + 4L, BigInt(17))
     t match {
       case NEmpty() => BigInt(0)
       case NLeaf(_, b) => b.size
-      case n: NNode[List[(K, V)]] =>
-      val s15 = sizeAt(n.c15)
-      val s14 = sizeAt(n.c14) + s15
-      val s13 = sizeAt(n.c13) + s14
-      val s12 = sizeAt(n.c12) + s13
-      val s11 = sizeAt(n.c11) + s12
-      val s10 = sizeAt(n.c10) + s11
-      val s9 = sizeAt(n.c9) + s10
-      val s8 = sizeAt(n.c8) + s9
-      val s7 = sizeAt(n.c7) + s8
-      val s6 = sizeAt(n.c6) + s7
-      val s5 = sizeAt(n.c5) + s6
-      val s4 = sizeAt(n.c4) + s5
-      val s3 = sizeAt(n.c3) + s4
-      val s2 = sizeAt(n.c2) + s3
-      val s1 = sizeAt(n.c1) + s2
-      val s0 = sizeAt(n.c0) + s1
-      ghostExpr({
-        lemmaBucketsSizeConcat(NTrie.toList(n.c0), NTrie.toList(n.c1) ++ (NTrie.toList(n.c2) ++ (NTrie.toList(n.c3) ++ (NTrie.toList(n.c4) ++ (NTrie.toList(n.c5) ++ (NTrie.toList(n.c6) ++ (NTrie.toList(n.c7) ++ (NTrie.toList(n.c8) ++ (NTrie.toList(n.c9) ++ (NTrie.toList(n.c10) ++ (NTrie.toList(n.c11) ++ (NTrie.toList(n.c12) ++ (NTrie.toList(n.c13) ++ (NTrie.toList(n.c14) ++ (NTrie.toList(n.c15))))))))))))))))
-        lemmaBucketsSizeConcat(NTrie.toList(n.c1), NTrie.toList(n.c2) ++ (NTrie.toList(n.c3) ++ (NTrie.toList(n.c4) ++ (NTrie.toList(n.c5) ++ (NTrie.toList(n.c6) ++ (NTrie.toList(n.c7) ++ (NTrie.toList(n.c8) ++ (NTrie.toList(n.c9) ++ (NTrie.toList(n.c10) ++ (NTrie.toList(n.c11) ++ (NTrie.toList(n.c12) ++ (NTrie.toList(n.c13) ++ (NTrie.toList(n.c14) ++ (NTrie.toList(n.c15)))))))))))))))
-        lemmaBucketsSizeConcat(NTrie.toList(n.c2), NTrie.toList(n.c3) ++ (NTrie.toList(n.c4) ++ (NTrie.toList(n.c5) ++ (NTrie.toList(n.c6) ++ (NTrie.toList(n.c7) ++ (NTrie.toList(n.c8) ++ (NTrie.toList(n.c9) ++ (NTrie.toList(n.c10) ++ (NTrie.toList(n.c11) ++ (NTrie.toList(n.c12) ++ (NTrie.toList(n.c13) ++ (NTrie.toList(n.c14) ++ (NTrie.toList(n.c15))))))))))))))
-        lemmaBucketsSizeConcat(NTrie.toList(n.c3), NTrie.toList(n.c4) ++ (NTrie.toList(n.c5) ++ (NTrie.toList(n.c6) ++ (NTrie.toList(n.c7) ++ (NTrie.toList(n.c8) ++ (NTrie.toList(n.c9) ++ (NTrie.toList(n.c10) ++ (NTrie.toList(n.c11) ++ (NTrie.toList(n.c12) ++ (NTrie.toList(n.c13) ++ (NTrie.toList(n.c14) ++ (NTrie.toList(n.c15)))))))))))))
-        lemmaBucketsSizeConcat(NTrie.toList(n.c4), NTrie.toList(n.c5) ++ (NTrie.toList(n.c6) ++ (NTrie.toList(n.c7) ++ (NTrie.toList(n.c8) ++ (NTrie.toList(n.c9) ++ (NTrie.toList(n.c10) ++ (NTrie.toList(n.c11) ++ (NTrie.toList(n.c12) ++ (NTrie.toList(n.c13) ++ (NTrie.toList(n.c14) ++ (NTrie.toList(n.c15))))))))))))
-        lemmaBucketsSizeConcat(NTrie.toList(n.c5), NTrie.toList(n.c6) ++ (NTrie.toList(n.c7) ++ (NTrie.toList(n.c8) ++ (NTrie.toList(n.c9) ++ (NTrie.toList(n.c10) ++ (NTrie.toList(n.c11) ++ (NTrie.toList(n.c12) ++ (NTrie.toList(n.c13) ++ (NTrie.toList(n.c14) ++ (NTrie.toList(n.c15)))))))))))
-        lemmaBucketsSizeConcat(NTrie.toList(n.c6), NTrie.toList(n.c7) ++ (NTrie.toList(n.c8) ++ (NTrie.toList(n.c9) ++ (NTrie.toList(n.c10) ++ (NTrie.toList(n.c11) ++ (NTrie.toList(n.c12) ++ (NTrie.toList(n.c13) ++ (NTrie.toList(n.c14) ++ (NTrie.toList(n.c15))))))))))
-        lemmaBucketsSizeConcat(NTrie.toList(n.c7), NTrie.toList(n.c8) ++ (NTrie.toList(n.c9) ++ (NTrie.toList(n.c10) ++ (NTrie.toList(n.c11) ++ (NTrie.toList(n.c12) ++ (NTrie.toList(n.c13) ++ (NTrie.toList(n.c14) ++ (NTrie.toList(n.c15)))))))))
-        lemmaBucketsSizeConcat(NTrie.toList(n.c8), NTrie.toList(n.c9) ++ (NTrie.toList(n.c10) ++ (NTrie.toList(n.c11) ++ (NTrie.toList(n.c12) ++ (NTrie.toList(n.c13) ++ (NTrie.toList(n.c14) ++ (NTrie.toList(n.c15))))))))
-        lemmaBucketsSizeConcat(NTrie.toList(n.c9), NTrie.toList(n.c10) ++ (NTrie.toList(n.c11) ++ (NTrie.toList(n.c12) ++ (NTrie.toList(n.c13) ++ (NTrie.toList(n.c14) ++ (NTrie.toList(n.c15)))))))
-        lemmaBucketsSizeConcat(NTrie.toList(n.c10), NTrie.toList(n.c11) ++ (NTrie.toList(n.c12) ++ (NTrie.toList(n.c13) ++ (NTrie.toList(n.c14) ++ (NTrie.toList(n.c15))))))
-        lemmaBucketsSizeConcat(NTrie.toList(n.c11), NTrie.toList(n.c12) ++ (NTrie.toList(n.c13) ++ (NTrie.toList(n.c14) ++ (NTrie.toList(n.c15)))))
-        lemmaBucketsSizeConcat(NTrie.toList(n.c12), NTrie.toList(n.c13) ++ (NTrie.toList(n.c14) ++ (NTrie.toList(n.c15))))
-        lemmaBucketsSizeConcat(NTrie.toList(n.c13), NTrie.toList(n.c14) ++ (NTrie.toList(n.c15)))
-        lemmaBucketsSizeConcat(NTrie.toList(n.c14), NTrie.toList(n.c15))
-      })
-      s0
+      case n: NNode[List[(K, V)]] => if (validShift(s)) sizeFrom(n, 0L, s) else BigInt(0)
     }
-  }.ensuring(res => res == bucketsSize(NTrie.toList(t)))
+  }.ensuring(res => res == bucketsSize(NTrie.toList(t, s)))
+
+  def sizeFrom[K, V](n: NNode[List[(K, V)]], i: Long, s: Long): BigInt = {
+    require(validShift(s) && 0L <= i && i < 16L)
+    decreases(s + 4L, BigInt(16) - BigInt(i))
+    if (i == 15L) sizeAt(NTrie.child(n, 15L), s - 4L)
+    else {
+      ghostExpr(lemmaBucketsSizeConcat(NTrie.toList(NTrie.child(n, i), s - 4L), NTrie.restFrom(n, i + 1L, s)))
+      sizeAt(NTrie.child(n, i), s - 4L) + sizeFrom(n, i + 1L, s)
+    }
+  }.ensuring(res => res == bucketsSize(NTrie.restFrom(n, i, s)))
 
   @ghost
   def lemmaRevAppSize[K, V](b: List[(K, V)], acc: List[(K, V)]): Unit = {
