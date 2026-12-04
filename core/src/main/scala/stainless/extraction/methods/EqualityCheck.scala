@@ -270,7 +270,7 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
      *  definitions. They never run, so they may compare the ghost fields of values.
      */
     private lazy val ghostEqualities: java.util.Set[Expr] =
-      val found = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap[Expr, java.lang.Boolean])
+      val found = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap[Expr, java.lang.Boolean]) // scalafix:ok NoHashCollections; lookups only
       class Collector(override val trees: self.s.type)(using override val symbols: Checker.this.symbols.type)
           extends GhostTraverser:
         override def traverse(e: trees.Expr, ctx: GhostContext): Unit =
