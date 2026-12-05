@@ -8,7 +8,6 @@ import inox.collections.*
 import utils.JsonUtils
 import java.io.File
 
-import io.circe.Json
 
 object MainHelpers {
 
@@ -44,7 +43,6 @@ trait MainHelpers extends inox.MainHelpers { self =>
     }),
     extraction.imperative.optFullImperative -> Description(Verification, "Use the full imperative phase. That might be unstable because it is still under development."),
     extraction.imperative.optOldAliasing -> Description(Verification, "Use AntiAliasing, which rejects aliasing of mutable objects, instead of AssignmentRewrite."),
-    extraction.imperative.optHeapMaxChanges -> Description(Verification, "How many times the heap approximation of a program point may change before AssignmentRewrite reports that its analysis does not stabilize (default: 20)"),
     extraction.imperative.optCheckHeapContracts -> Description(Verification, "Check that heap reads and modifies clauses are valid"),
     evaluators.optCodeGen -> Description(Evaluators, "Use code generating evaluator"),
     codegen.optInstrumentFields -> Description(Evaluators, "Instrument ADT field access during code generation"),
@@ -82,9 +80,7 @@ trait MainHelpers extends inox.MainHelpers { self =>
     optExtendedSummary -> Description(General, "Print an extended summary of all Stainless phases"),
     frontend.optBatchedProgram -> Description(General, "Process the whole program together, skip dependency analysis"),
     frontend.optKeep -> Description(General, "Keep library objects marked by @keepFor(g) for some g in g1,g2,... (implies --batched)"),
-    frontend.optExtraDeps -> Description(General, "Fetch the specified extra source dependencies and add their source files to the session"),
-    frontend.optExtraResolvers -> Description(General, "Extra resolvers to use to fetch extra source dependencies"),
-    frontend.optClasspath -> Description(General, "Add the specified directory to the classpath"),
+    frontend.optClasspath -> Description(General, "Add the given directories and JARs to the classpath; Stainless reads the definitions the program uses from their TASTy files"),
     utils.Caches.optCacheDir -> Description(General, "Specify the directory in which cache files should be stored"),
     utils.Caches.optBinaryCache -> Description(General, "Set Binary mode for the cache instead of Hash mode, i.e., the cache will contain the entire VC and program in serialized format. This is less space efficient."),
     testgen.optOutputFile -> Description(TestsGeneration, "Specify the output file"),
@@ -129,7 +125,6 @@ trait MainHelpers extends inox.MainHelpers { self =>
     frontend.DebugSectionFrontend,
     frontend.DebugSectionStack,
     frontend.DebugSectionRecovery,
-    frontend.DebugSectionExtraDeps,
     genc.DebugSectionGenC,
     equivchk.DebugSectionEquivChk
   )
@@ -296,7 +291,7 @@ trait MainHelpers extends inox.MainHelpers { self =>
 
   /** Exports the reports to the given file in JSON format. */
   private def exportJson(report: Option[AbstractReport[?]], file: String): Unit = {
-    val json = Json.fromFields(report map { r => (r.name -> r.emitJson) })
+    val json = ujson.Obj.from(report map { r => (r.name -> r.emitJson) })
     JsonUtils.writeFile(new File(file), json)
   }
 }
