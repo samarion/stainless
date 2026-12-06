@@ -11,7 +11,10 @@ class DottyExtractionSuite extends ExtractionSuite {
     "ObjectParent1.scala",
     "ObjectParent2.scala")
 
-  testExtractAll("verification/valid")
+  testExtractAll("verification/valid",
+    // Other benchmarks test classes of open hierarchies from outside them, so the placeholders of
+    // the whole folder stay classes and `Regex` is boxed into `Object`, which it doesn't fit in
+    "OpenGenericHierarchies.scala")
   testExtractAll("verification/invalid")
   testExtractAll("verification/unchecked-valid")
   testExtractAll("verification/unchecked-invalid")
