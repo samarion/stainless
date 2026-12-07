@@ -181,7 +181,7 @@ object Semantics {
   final case class MapUpdated(map: Expr, key: Expr, value: Expr) extends Expr
   final case class MapMerge(mask: Expr, map1: Expr, map2: Expr) extends Expr
   final case class NoTree() extends Expr
-  final case class Choose(res: Id, tps: List[Type], tpe: Type, pred: Expr) extends Expr
+  final case class Choose(res: Id, tps: List[Type], args: List[Expr], tpe: Type, pred: Expr) extends Expr
   final case class Require(pred: Expr, body: Expr) extends Expr
   final case class Annotated(body: Expr) extends Expr
   final case class Ensuring(body: Expr, res: Id, post: Expr) extends Expr
@@ -216,7 +216,11 @@ object Semantics {
   final case class NoFunctionEquality() extends FunctionEquality
   final case class ExtensionalEquality() extends FunctionEquality
 
-  final case class Program(functions: List[FunDef], constructors: List[Constructor], sorts: List[Sort], interpretations: List[Interpretation], equality: FunctionEquality)
+  sealed abstract class FunctionTypes
+  final case class PartialFunctions() extends FunctionTypes
+  final case class TotalFunctions() extends FunctionTypes
+
+  final case class Program(functions: List[FunDef], constructors: List[Constructor], sorts: List[Sort], interpretations: List[Interpretation], equality: FunctionEquality, function_types: FunctionTypes)
 
   final case class Binding(id: Id, value: Value)
 
@@ -410,7 +414,7 @@ object Semantics {
         OutOfFuel()
       } else {
         ((v_P) match {
-          case Program(fs, _, _, _, _) => lookup_fun(fs, f) match {
+          case Program(fs, _, _, _, _, _) => lookup_fun(fs, f) match {
               case Ok(fd) => ((fd) match {
                 case FunDef(_, tparams, params, body) => bind_all(params, vs) match {
                     case Ok(bs) => eval(v_P, (fuel - BigInt(1)), Env(bind_types(tparams, tps, tenv), bs), body)
@@ -463,7 +467,7 @@ object Semantics {
             OutOfFuel()
           } else {
             ((v_P) match {
-              case Program(_, _, _, is, _) => lookup_interpretation(is, f, resolve_all(env_types(env), tps)) match {
+              case Program(_, _, _, is, _, _) => lookup_interpretation(is, f, resolve_all(env_types(env), tps)) match {
                   case Ok(i) => ((i) match {
                     case Interpretation(_, _, params, body) => bind_all(params, vs) match {
                         case Ok(bs) => eval(v_P, (fuel - BigInt(1)), Env(Nil(), bs), body)
@@ -542,7 +546,7 @@ object Semantics {
         eval(v_P, fuel, env, adt) match {
           case Ok(v) => ((v) match {
             case ADTV(c, _, vs) => ((v_P) match {
-                case Program(_, cs, _, _, _) => lookup_ctor(cs, c) match {
+                case Program(_, cs, _, _, _, _) => lookup_ctor(cs, c) match {
                     case Ok(k) => ((k) match {
                       case Constructor(_, _, fields) => select_field(fields, vs, sel)
                     })
@@ -1436,36 +1440,40 @@ object Semantics {
         }
       case NoTree() =>
         Stuck()
-      case Choose(res, tps, tpe, pred) =>
-        (if ((fuel <= BigInt(0))) {
-          OutOfFuel()
-        } else {
-          ((v_P) match {
-            case Program(_, _, _, is, _) => lookup_interpretation(is, res, resolve_all(env_types(env), tps)) match {
-                case Ok(i) => ((i) match {
-                  case Interpretation(_, _, params, body) => lookup_vars(env_vars(env), params) match {
-                      case Ok(bs) => eval(v_P, (fuel - BigInt(1)), Env(Nil(), bs), body) match {
-                        case Ok(v) => eval_bool(v_P, fuel, env_bind(env, res, v), pred) match {
-                          case Ok(b) => (if ((b && has_type(v_P, env, v, tpe))) {
-                            Ok(v)
-                          } else {
-                            Stuck()
-                          })
+      case Choose(res, tps, args, tpe, pred) =>
+        eval_list(v_P, fuel, env, args) match {
+          case Ok(vs) => (if ((fuel <= BigInt(0))) {
+            OutOfFuel()
+          } else {
+            ((v_P) match {
+              case Program(_, _, _, is, _, _) => lookup_interpretation(is, res, resolve_all(env_types(env), tps)) match {
+                  case Ok(i) => ((i) match {
+                    case Interpretation(_, _, params, body) => bind_all(params, vs) match {
+                        case Ok(bs) => eval(v_P, (fuel - BigInt(1)), Env(Nil(), bs), body) match {
+                          case Ok(v) => eval_bool(v_P, fuel, env_bind(env, res, v), pred) match {
+                            case Ok(b) => (if ((b && has_type(v_P, env, v, tpe))) {
+                              Ok(v)
+                            } else {
+                              Stuck()
+                            })
+                            case Stuck() => Stuck()
+                            case OutOfFuel() => OutOfFuel()
+                          }
                           case Stuck() => Stuck()
                           case OutOfFuel() => OutOfFuel()
                         }
                         case Stuck() => Stuck()
                         case OutOfFuel() => OutOfFuel()
                       }
-                      case Stuck() => Stuck()
-                      case OutOfFuel() => OutOfFuel()
-                    }
-                })
-                case Stuck() => Stuck()
-                case OutOfFuel() => OutOfFuel()
-              }
+                  })
+                  case Stuck() => Stuck()
+                  case OutOfFuel() => OutOfFuel()
+                }
+            })
           })
-        })
+          case Stuck() => Stuck()
+          case OutOfFuel() => OutOfFuel()
+        }
       case Require(pred, body) =>
         eval_bool(v_P, fuel, env, pred) match {
           case Ok(b) => (if (b) {
@@ -1710,7 +1718,7 @@ object Semantics {
 
     def construct(v_P: Program, fuel: BigInt, env: Env, c: Id, tps: List[Type], vs: List[Value]): Result[Value] =
       ((v_P) match {
-        case Program(_, cs, ss, _, _) => lookup_ctor(cs, c) match {
+        case Program(_, cs, ss, _, _, _) => lookup_ctor(cs, c) match {
             case Ok(k) => ((k) match {
               case Constructor(_, s, _) => lookup_sort(ss, s) match {
                   case Ok(srt) => ((srt) match {
@@ -1759,7 +1767,7 @@ object Semantics {
         })
       case ClosureV(_, _, _) =>
         ((v_P) match {
-          case Program(_, _, _, _, eq) => ((eq) match {
+          case Program(_, _, _, _, eq, _) => ((eq) match {
               case NoFunctionEquality() => Stuck()
               case ExtensionalEquality() => closures_equal(v_P, a, b)
             })
@@ -1832,7 +1840,7 @@ object Semantics {
 
     def sort_equality(v_P: Program, c: Id): Option[Id] =
       ((v_P) match {
-        case Program(_, cs, ss, _, _) => ((lookup_ctor(cs, c)) match {
+        case Program(_, cs, ss, _, _, _) => ((lookup_ctor(cs, c)) match {
             case Ok(Constructor(_, s, _)) => ((lookup_sort(ss, s)) match {
                 case Ok(Sort(_, _, _, eq)) => eq
                 case _ => None()
@@ -3483,13 +3491,13 @@ object Semantics {
         })
       case FunctionType(from, to) =>
         ((v) match {
-          case ClosureV(params, _, _) => ((erase_all(param_types(params)) == erase_all(from)) && function_has_type(v_P, env, v, from, to))
+          case ClosureV(params, _, _) => (((erase_all(param_types(params)) == erase_all(from)) && function_has_type(v_P, env, v, from, to)) && function_terminates(v_P, env, v, from))
           case _ => false
         })
       case ADTType(s, args) =>
         ((v) match {
           case ADTV(c, tps, vs) => ((v_P) match {
-              case Program(_, cs, ss, _, _) => ((lookup_ctor(cs, c)) match {
+              case Program(_, cs, ss, _, _, _) => ((lookup_ctor(cs, c)) match {
                   case Ok(Constructor(_, s2, fields)) => ((lookup_sort(ss, s)) match {
                       case Ok(Sort(_, tparams, inv, _)) => (((s == s2) && (tps == erase_all(resolve_all(env_types(env), args)))) && (params_have_types(v_P, Env(bind_types(tparams, args, env_types(env)), Nil()), vs, fields) && ((inv) match {
                           case None() => true
@@ -3511,7 +3519,7 @@ object Semantics {
         })
       case PiType(ps, to) =>
         ((v) match {
-          case ClosureV(params, _, _) => ((erase_all(param_types(params)) == erase_params(ps)) && pi_has_type(v_P, env, v, ps, to))
+          case ClosureV(params, _, _) => (((erase_all(param_types(params)) == erase_params(ps)) && pi_has_type(v_P, env, v, ps, to)) && pi_terminates(v_P, env, v, ps))
           case _ => false
         })
       case SigmaType(ps, to) =>
@@ -3537,6 +3545,12 @@ object Semantics {
 
     /** `pi-has-type` in the semantics, which quantifies over values: an oracle gives it. */
     def pi_has_type(v_P: Program, env: Env, f: Value, ps: List[Param], to: Type): Boolean
+
+    /** `function-terminates` in the semantics, which quantifies over values: an oracle gives it. */
+    def function_terminates(v_P: Program, env: Env, f: Value, from: List[Type]): Boolean
+
+    /** `pi-terminates` in the semantics, which quantifies over values: an oracle gives it. */
+    def pi_terminates(v_P: Program, env: Env, f: Value, ps: List[Param]): Boolean
 
     def sigma_has_type(v_P: Program, env: Env, vs: List[Value], ps: List[Param], to: Type): Boolean =
       ((ps) match {
@@ -4208,8 +4222,11 @@ object Semantics {
           case NoTree() => Some(Nil())
           case _ => None()
         })
-      case Choose(res1, tps1, tpe1, pred1) =>
-        None()
+      case Choose(res1, tps1, args1, tpe1, pred1) =>
+        ((f) match {
+          case Choose(res2, tps2, args2, tpe2, pred2) => join_pairs(pairs_if(((res1 == res2) && (tps1 == tps2))), join_pairs(pair_types(rho, tps1, tps2), join_pairs(pair_exprs(rho, args1, args2), join_pairs(pair_type(rho, tpe1, tpe2), pair_expr(Cons(IdPair(res1, res2), rho), pred1, pred2)))))
+          case _ => None()
+        })
       case Require(pred1, body1) =>
         ((f) match {
           case Require(pred2, body2) => join_pairs(pair_expr(rho, pred1, pred2), pair_expr(rho, body1, body2))
@@ -4596,20 +4613,6 @@ object Semantics {
 
     def respects_quantifier(v_P: Program, fuel: BigInt, env: Env, params: List[Param], body: Expr, env2: Env, params2: List[Param], body2: Expr): Boolean =
       (!(equiv_value(ClosureV(params, body, env), ClosureV(params2, body2, env2))) || (forall_result(v_P, fuel, env, params, body) == forall_result(v_P, fuel, env2, params2, body2)))
-
-    def lookup_vars(vars: List[Binding], ids: List[Id]): Result[List[Binding]] =
-      ((ids) match {
-        case Nil() => Ok(Nil())
-        case Cons(x, rest) => lookup_var(vars, x) match {
-            case Ok(v) => lookup_vars(vars, rest) match {
-              case Ok(bs) => Ok(Cons(Binding(x, v), bs))
-              case Stuck() => Stuck()
-              case OutOfFuel() => OutOfFuel()
-            }
-            case Stuck() => Stuck()
-            case OutOfFuel() => OutOfFuel()
-          }
-      })
 
     def eval_cases(v_P: Program, fuel: BigInt, env: Env, v: Value, cases: List[MatchCase], none: Result[Value]): Result[Value] =
       ((cases) match {
@@ -5064,5 +5067,8 @@ object Semantics {
             case _ => None()
           })
       })
+
+    def respects_has_type(v_P: Program, env: Env, x: Id, v: Value, tpe: Type, env2: Env, y: Id, w: Value, tpe2: Type): Boolean =
+      (!((equiv_value(v, w) && equiv_value(ClosureV(Cons(Param(x, tpe), Nil()), UnitLiteral(), env), ClosureV(Cons(Param(y, tpe2), Nil()), UnitLiteral(), env2)))) || (has_type(v_P, env, v, tpe) == has_type(v_P, env2, w, tpe2)))
   }
 }
