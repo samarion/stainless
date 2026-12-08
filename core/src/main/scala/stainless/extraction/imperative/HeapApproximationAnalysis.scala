@@ -88,6 +88,29 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
     def body: Expr = exprOps.deconstructSpecs(tfd.fullBody)._2.get
   }
 
+  object GlobalFunctionDefinition {
+    private final class Definitions(val symbols: Symbols) {
+      val byFunction = ConcurrentLookupMap.empty[TypedFunDef, GlobalFunctionDefinition]
+    }
+
+    @volatile private var definitions: Definitions = null
+
+    /** The definition of `tfd`, shared by the functions of `symbols` that call it: its graph is built once for all of them.
+     *
+     * The definitions of the latest symbols only are kept, as a phase analyzes all the functions of some symbols together.
+     */
+    def of(tfd: TypedFunDef)(using symbols: Symbols): GlobalFunctionDefinition = {
+      var current = definitions
+
+      if (current == null || (current.symbols ne symbols)) {
+        current = new Definitions(symbols)
+        definitions = current
+      }
+
+      current.byFunction.getOrElseUpdate(tfd, GlobalFunctionDefinition(tfd))
+    }
+  }
+
   /** A function defined by a `LetRec`, with the local functions visible where it is defined. */
   case class LocalFunctionDefinition(fd: LocalFunDef, visible: Map[Identifier, LocalFunDef])(using Symbols) extends FunctionDefinition {
     /** The visible local functions that a call to this one can reach. */
@@ -233,15 +256,33 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
     def withHeap(point: ProgramPoint, heap: HeapPointApproximation)(using Symbols): HeapApproximationAnalysis = {
       val outOfScope = if point.id == graph.exitpoint then OrderedSet.empty[Identifier] else graph.locals -- graph.variablesInScopeAt(point)
       val unused = heap.variables.collect {
-        case HeapVariable(identifier) if graph.locals(identifier) && !graph.unmutatedParameters(identifier) && !graph.variablesLiveAt(point)(identifier) && !point.assignedVariables(identifier) => identifier
+        case HeapVariable(identifier)
+          if graph.locals(identifier) &&
+            !graph.unmutatedParameters(identifier) &&
+            !graph.variablesLiveAt(point)(identifier) &&
+            !point.assignedVariables(identifier) &&
+            heap.resolveVariable(identifier) != NoHeapReference => identifier
       }
+
+      lazy val pending = heap.results.values.flatMap(heap.resolveObjectGraph(_).targets.values).filter(value => heap.contains(value.elements)).toOrderedSet
+
+      // What each unused variable reaches does not depend on the variables found dead: it is computed once.
+      var reached = LookupMap.empty[Identifier, Set[HeapValue]]
+      def reachedBy(identifier: Identifier): Set[HeapValue] = reached.getOrElse(identifier, {
+        val values = heap.resolveObjectGraph(HeapVariable(identifier)).targets.values
+        reached = reached.updated(identifier, values)
+        values
+      })
 
       @tailrec
       def resolveDead(dead: Set[Identifier]): Set[Identifier] = {
+        if (dead.isEmpty) {
+          return dead
+        }
+
         val held = (heap.variables.map(_.identifier) -- dead).flatMap(identifier => heap.resolveVariable(identifier).toSet) ++ heap.results.values
-        val pending = heap.results.values.flatMap(heap.resolveObjectGraph(_).targets.values).filter(value => heap.contains(value.elements))
-        val collections: Set[HeapValue] = pending.toOrderedSet ++ held.collect { case HeapOriginalLocation(HeapElement(owner, _)) => owner }
-        val needed = dead.filter(identifier => heap.resolveObjectGraph(HeapVariable(identifier)).targets.values.exists(collections))
+        val collections: Set[HeapValue] = pending ++ held.collect { case HeapOriginalLocation(HeapElement(owner, _)) => owner }
+        val needed = if collections.isEmpty then OrderedSet.empty[Identifier] else dead.filter(identifier => reachedBy(identifier).exists(collections))
 
         if (needed.isEmpty) {
           return dead
@@ -385,7 +426,7 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
   object HeapApproximationAnalysis {
     /** Analyzes a top-level function. */
     def refineDefinition(tfd: TypedFunDef)(using symbols: Symbols): HeapApproximationAnalysis = {
-      val definition = GlobalFunctionDefinition(tfd)
+      val definition = GlobalFunctionDefinition.of(tfd)
 
       refineFunction(HeapApproximationAnalysis(definition.graph, OrderedMap.empty), definition)
     }
@@ -906,7 +947,7 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       val definition = analysis.definitions
         .get(e.id)
         .collect { case definition: GlobalFunctionDefinition if definition.tfd == e.tfd => definition }
-        .getOrElse(GlobalFunctionDefinition(e.tfd))
+        .getOrElse(GlobalFunctionDefinition.of(e.tfd))
       val defined = analysis.withDefinition(e.id, definition)
 
       if (!definition.hasBody || definition.mutatedParameters.nonEmpty) {

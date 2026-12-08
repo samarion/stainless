@@ -7,6 +7,7 @@ package imperative
 import inox.collections.*
 
 import scala.annotation.tailrec
+import scala.collection.immutable.Queue
 import scala.util.control.NoStackTrace
 
 /** A question a heap cannot answer, with the facts that tell why. */
@@ -530,6 +531,9 @@ trait HeapApproximationPoints extends HeapApproximations {
 
     results: Map[ExpressionID, HeapLocation]
   ) {
+    /** Whether finalizing this heap at its scope again gives this heap back, as `finalize` found. Copies of this heap start over. */
+    private var isFinalized: Boolean = false
+
     /** The objects registered under each object: slots under their owner or element set, element sets under their collection. */
     private lazy val children: Map[HeapObject, Set[HeapObject]] =
       objects.keySet.toSeq
@@ -704,7 +708,12 @@ trait HeapApproximationPoints extends HeapApproximations {
 
     /** Makes the variables `identifiers` point to nothing, keeping them declared. */
     def withoutReferencesOf(identifiers: Set[Identifier]): HeapPointApproximation =
-      identifiers.foldLeft(this)((heap, identifier) => heap.withReference(HeapVariable(identifier), NoHeapReference))
+      identifiers.foldLeft(this) { (heap, identifier) =>
+        val variable = HeapVariable(identifier)
+
+        if (heap.contains(variable) && heap.references.get(variable).isEmpty) heap
+        else heap.withReference(variable, NoHeapReference)
+      }
 
     /** Makes `source`, which is registered, point to `reference`, whose original locations must be registered. */
     def withReference(source: HeapObject, reference: HeapReference): HeapPointApproximation = {
@@ -748,6 +757,10 @@ trait HeapApproximationPoints extends HeapApproximations {
 
     /** Unregisters `heapObjects` and drops their references. */
     def withoutObject(heapObjects: Iterable[HeapObject]): HeapPointApproximation = {
+      if (heapObjects.isEmpty) {
+        return this
+      }
+
       val removed = heapObjects.toOrderedSet
 
       copy(objects = objects -- removed, references = references.prune(removed))
@@ -777,8 +790,13 @@ trait HeapApproximationPoints extends HeapApproximations {
         .fold(NoHeapReference: HeapReference)(ExactHeapReference(_))
 
     /** Forgets the results recorded at `sites`. */
-    def withoutResults(sites: Set[ExpressionID]): HeapPointApproximation =
+    def withoutResults(sites: Set[ExpressionID]): HeapPointApproximation = {
+      if (results.isEmpty || !sites.exists(results.contains)) {
+        return this
+      }
+
       copy(results = results -- sites)
+    }
 
     /** Forgets the results recorded for `e` and its subexpressions. */
     def withoutResults(e: Expr): HeapPointApproximation =
@@ -786,11 +804,30 @@ trait HeapApproximationPoints extends HeapApproximations {
 
     /** The same heap, at `scope`. */
     def withScope(scope: Int): HeapPointApproximation =
-      copy(scope = scope)
+      if (scope == this.scope) this else copy(scope = scope)
 
-    /** The heap at `scope` in canonical form, without what nothing keeps alive: see `normalize` and `prune`. */
-    def finalize(scope: Int)(using Symbols): HeapPointApproximation =
-      normalize.prune(scope)
+    /** The heap at `scope` in canonical form, without what nothing keeps alive: see `normalize` and `prune`, which are repeated until
+     * neither changes the heap, as removing a dead object can let `normalize` resolve an object that the dead one also pointed into.
+     */
+    @tailrec
+    final def finalize(scope: Int)(using Symbols): HeapPointApproximation = {
+      if (isFinalized && scope == this.scope) {
+        return this
+      }
+
+      val normalized = normalize
+      val pruned = normalized.prune(scope)
+
+      // `pruned` is finalized when finalizing it again changes nothing: `normalize` has nothing left to do at this scope, and `prune`
+      // removed nothing, so that nothing is dead.
+      if (pruned.objects.size == normalized.objects.size && (normalized.scope == scope || pruned.normalize.eq(pruned))) {
+        pruned.isFinalized = true
+
+        return pruned
+      }
+
+      pruned.finalize(scope)
+    }
 
     /** The heap in canonical form: each object that may point to several targets points to a single one when it can, until none
      * can, as resolving one object can make another resolvable.
@@ -1013,8 +1050,13 @@ trait HeapApproximationPoints extends HeapApproximations {
     }
 
     /** Forgets the conditions that mention one of `identifiers`. */
-    def withoutConditionOn(identifiers: Set[Identifier]): HeapPointApproximation =
+    def withoutConditionOn(identifiers: Set[Identifier]): HeapPointApproximation = {
+      if (identifiers.isEmpty || !references.hasConditions) {
+        return this
+      }
+
       copy(references = references.map(_.withoutConditionOn(identifiers)))
+    }
 
     /** The values and the locations of expressions that did not exist in `before`. */
     def created(before: HeapPointApproximation): Set[HeapObject] =
@@ -1119,13 +1161,13 @@ trait HeapApproximationPoints extends HeapApproximations {
     /** The part of this heap that `root` reaches: the registered objects reached from it through references and slots, and their references. */
     def resolveObjectGraph(root: HeapObject): HeapObjectGraph = {
       @tailrec
-      def reach(pending: List[HeapObject], reached: Set[HeapObject]): Set[HeapObject] = pending match {
-        case Nil => reached
-        case node :: rest if reached(node) => reach(rest, reached)
-        case node :: rest => reach(rest ++ references(node).toSet ++ children(node), reached + node)
+      def reach(pending: Queue[HeapObject], reached: Set[HeapObject]): Set[HeapObject] = pending.dequeueOption match {
+        case None => reached
+        case Some((node, rest)) if reached(node) => reach(rest, reached)
+        case Some((node, rest)) => reach(rest.enqueueAll(references(node).toSet).enqueueAll(children(node)), reached + node)
       }
 
-      val objects = reach(List(root), OrderedSet.empty).filter(node => node == root || contains(node))
+      val objects = reach(Queue(root), OrderedSet.empty).filter(node => node == root || contains(node))
       val treeReferences = objects.foldLeft(HeapReferences.empty) { (result, source) =>
         references.get(source).fold(result)(result.updated(source, _))
       }
