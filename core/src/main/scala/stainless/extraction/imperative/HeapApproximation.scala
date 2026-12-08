@@ -607,6 +607,9 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
         result.updated(source, f(apply(source), other(source)))
       }
 
+    /** Whether some reference depends on a condition. */
+    lazy val hasConditions: Boolean = references.valuesIterator.exists(_.isInstanceOf[ConditionalHeapReference])
+
     /** Rewrites every reference with `f`. */
     def map(f: HeapReference => HeapReference): HeapReferences =
       references.foldLeft(HeapReferences.empty) { case (result, (source, reference)) =>
