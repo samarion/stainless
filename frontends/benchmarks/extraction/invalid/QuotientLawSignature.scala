@@ -10,16 +10,3 @@ object QuotientLawSignature {
     def eqvSymmetric(b: BigInt): Unit = ()
   }
 }
-
-object QuotientLawPrecondition {
-  case class UP(a: BigInt, b: BigInt) extends Quotient[UP] {
-    def eqv(that: UP): Boolean =
-      (a == that.a && b == that.b) || (a == that.b && b == that.a)
-    def eqvHash: Int = 0
-
-    /** A precondition would weaken the law. */
-    def eqvReflexive: Unit = {
-      require(a == b)
-    }
-  }
-}

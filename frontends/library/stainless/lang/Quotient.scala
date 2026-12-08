@@ -15,7 +15,7 @@ import scala.reflect.ClassTag
   *  - every public method gives equal results on equivalent receivers (its congruence law).
   *
   * When Stainless cannot prove a law on its own, a method of the class with the name and the parameters
-  * of the law, and no precondition, proves it: `eqvReflexive()`, `eqvSymmetric(b)`, `eqvTransitive(b, c)`,
+  * of the law proves it, with a precondition that follows from the law's, if any: `eqvReflexive()`, `eqvSymmetric(b)`, `eqvTransitive(b, c)`,
   * and `congruence_m(that, ...)` for a method `m`. Its body is the proof.
   *
   * Outside the class, its methods and its companion object, a value of the class is opaque: Stainless

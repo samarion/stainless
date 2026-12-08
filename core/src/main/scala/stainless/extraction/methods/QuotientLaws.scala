@@ -34,8 +34,8 @@ import stainless.ast.SymbolIdentifier
  *  derived from `eqv` and from the functions they are about, so that they are verified with them. When Stainless
  *  cannot prove a law on its own, the user can prove it: a method of the class (or a function of the companion
  *  object) with the name and the parameters of the law (`eqvReflexive()`, `eqvSymmetric(b)`,
- *  `eqvTransitive(b, c)`, `congruence_m(...)` for a member `m`), and without a precondition, gets the
- *  specification of the law, and its body is the proof. [[DependencyGraph]] makes these proofs dependencies of the class, so that every program that uses
+ *  `eqvTransitive(b, c)`, `congruence_m(...)` for a member `m`) gets the specification of the law, and its body
+ *  is the proof. Its own precondition, such as the one of the law, must follow from the one of the law. [[DependencyGraph]] makes these proofs dependencies of the class, so that every program that uses
  *  the class has them instead of the laws they prove. Functions
  *  whose parameters or result hold values of `C` nested in other types (such as a `Set[C]`) cannot be called
  *  from outside of the boundary (see [[innerfuns.QuotientEncoding]]), so they get no law.
@@ -212,14 +212,11 @@ class QuotientLaws(override val s: Trees)(override val t: s.type)(using override
       val owner = methodOf(law)
       members.find(fd => fd.id.name == law.id.name && methodOf(fd) == owner)
 
-    /** The proof `user` of `law`, with the precondition of `law` and its postcondition added to the one of `user`. */
+    /** The proof `user` of `law`, with the precondition of `law`, which must imply the one of `user`, and the
+     *  postcondition of `law` added to the one of `user`. */
     private def mergeLaw(law: FunDef, user: FunDef): Option[FunDef] =
       val pos = user.getPos
-      if exprOps.preconditionOf(user.fullBody).isDefined then
-        // A precondition would weaken the law
-        error(pos, s"The law ${user.id.asString} cannot have a precondition: it gets the one of the law")
-        None
-      else if user.tparams.size != law.tparams.size || user.params.size != law.params.size then
+      if user.tparams.size != law.tparams.size || user.params.size != law.params.size then
         error(pos, s"The law ${user.id.asString} must have the type parameters and parameters " +
           law.tparams.map(_.asString).mkString("[", ", ", "]") + law.params.map(_.asString).mkString("(", ", ", ")"))
         None
@@ -238,7 +235,11 @@ class QuotientLaws(override val s: Trees)(override val t: s.type)(using override
             val res = exprOps.postconditionOf(user.fullBody).map(_.params.head)
               .getOrElse(ValDef.fresh("res", user.returnType).setPos(pos))
             val userPost = exprOps.postconditionOf(user.fullBody).map(_.body)
-            val body = exprOps.withoutSpecs(user.fullBody).getOrElse(NoTree(user.returnType).setPos(pos))
+            // The precondition of the proof must follow from the one of the law, which would be weakened otherwise
+            val userPre = exprOps.preconditionOf(user.fullBody)
+            val body0 = exprOps.withoutSpecs(user.fullBody).getOrElse(NoTree(user.returnType).setPos(pos))
+            val body = userPre.fold(body0)(pre =>
+              Assert(pre, Some("The precondition of the law implies the one of its proof"), body0).setPos(pre))
             val newBody = exprOps.withPostcondition(
               exprOps.withPrecondition(body, lawPre),
               Some(Lambda(Seq(res), andJoin(userPost.toSeq :+ adapt(lawPost))).setPos(pos)))

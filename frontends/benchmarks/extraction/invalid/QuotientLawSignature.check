@@ -1,6 +1,3 @@
 [ Error  ] QuotientLawSignature.scala:10:22: The parameter `b` of the law eqvSymmetric must have type UP
                def eqvSymmetric(b: BigInt): Unit = ()
                                 ^
-[ Error  ] QuotientLawSignature.scala:21:9: The law eqvReflexive cannot have a precondition: it gets the one of the law
-               def eqvReflexive: Unit = {
-                   ^

@@ -13,6 +13,11 @@ object QuotientUserLaw {
     def eqvHash: Int = 0
     def count(x: BigInt): BigInt = countOf(l, x)
 
+    /** A proof with the precondition of the law. */
+    def congruence_count(that: MSet, x: BigInt): Unit = {
+      require(eqv(that))
+    }.ensuring(_ => count(x) == that.count(x))
+
     /** A proof of the transitivity law, which gets its specification. */
     def eqvTransitive(b: MSet, c: MSet): Unit = {
       ()
