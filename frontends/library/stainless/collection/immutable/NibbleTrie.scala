@@ -31,9 +31,17 @@ sealed abstract class NTrie[B] {
 case class NEmpty[B]() extends NTrie[B]
 @library
 case class NLeaf[B](key: Long, value: B) extends NTrie[B]
+/** A node, whose 16 children are `cs`. The list is only a specification: it is ghost, and the operations on nodes
+  * (`NTrie.child`, `withChild`, `emptyNode` and `isEmptyNode`), which are trusted (`@extern`), keep the children in
+  * an array instead, which they never mutate. The constructor only builds the specification: nodes are built by
+  * those operations.
+  */
 @library
-case class NNode[B](cs: IArray[NTrie[B]]) extends NTrie[B] {
+case class NNode[B](@ghost cs: List[NTrie[B]]) extends NTrie[B] {
   require(cs.size == 16)
+
+  @ignore
+  var _arr: Array[AnyRef] = scala.compiletime.uninitialized
 }
 
 @library
@@ -41,19 +49,39 @@ object NTrie {
 
   // ----------- Nodes as arrays of 16 children --------------------------------
 
+  @ignore
+  private def makeNode[B](arr: Array[AnyRef]): NNode[B] = {
+    val n = new NNode[B](null)
+    n._arr = arr
+    n
+  }
+
+  @pure @extern
   def child[B](n: NNode[B], i: Long): NTrie[B] = {
     require(0L <= i && i < 16L)
-    n.cs(i.toInt)
-  }.ensuring(res => res == n.cs.list(BigInt(i)))
+    n._arr(i.toInt).asInstanceOf[NTrie[B]]
+  }.ensuring(res => res == n.cs(BigInt(i)))
 
+  @pure @extern
   def withChild[B](n: NNode[B], i: Long, c: NTrie[B]): NNode[B] = {
     require(0L <= i && i < 16L)
-    NNode(n.cs.updated(i.toInt, c))
-  }.ensuring(res => res.cs.list == n.cs.list.updated(BigInt(i), c))
+    val arr = n._arr.clone()
+    arr(i.toInt) = c
+    makeNode(arr)
+  }.ensuring(res => res.cs == n.cs.updated(BigInt(i), c))
 
-  def emptyNode[B]: NNode[B] = NNode(IArray.fill[NTrie[B]](16)(NEmpty[B]()))
+  @pure @extern
+  def emptyNode[B]: NNode[B] = {
+    val e = NEmpty[B]()
+    makeNode(Array.fill[AnyRef](16)(e))
+  }.ensuring(res => res.cs == List.fill(BigInt(16))(NEmpty[B]()))
 
-  def isEmptyNode[B](n: NNode[B]): Boolean = n.cs.forall(_.isEmpty)
+  @pure @extern
+  def isEmptyNode[B](n: NNode[B]): Boolean = {
+    var i = 0
+    while (i < 16 && n._arr(i).asInstanceOf[NTrie[B]].isEmpty) i += 1
+    i == 16
+  }.ensuring(res => res == n.cs.forall(_.isEmpty))
 
   @ghost
   def lemmaUpdatedApply[T](l: List[T], i: BigInt, x: T, j: BigInt): Unit = {
@@ -75,7 +103,7 @@ object NTrie {
   @ghost
   def lemmaWithChild[B](n: NNode[B], i: Long, c: NTrie[B], j: Long): Unit = {
     require(0L <= i && i < 16L && 0L <= j && j < 16L)
-    lemmaUpdatedApply(n.cs.list, BigInt(i), c, BigInt(j))
+    lemmaUpdatedApply(n.cs, BigInt(i), c, BigInt(j))
   }.ensuring(_ => child(withChild(n, i, c), j) == (if (i == j) c else child(n, j)))
 
   @ghost
@@ -87,7 +115,7 @@ object NTrie {
   @ghost
   def lemmaEmptyChild[B](n: NNode[B], i: Long): Unit = {
     require(isEmptyNode(n) && 0L <= i && i < 16L)
-    ListSpecs.applyForAll(n.cs.list, BigInt(i), (t: NTrie[B]) => t.isEmpty)
+    ListSpecs.applyForAll(n.cs, BigInt(i), (t: NTrie[B]) => t.isEmpty)
   }.ensuring(_ => child(n, i).isEmpty)
 
   // ----------- Invariant and model -----------------------------------------
