@@ -6,6 +6,8 @@ package innerfuns
 
 import scala.collection.mutable
 
+import inox.collections.*
+
 /** Encodes the quotient classes (the classes that extend `stainless.lang.Quotient`, flagged [[QuotientClass]]) as
  *  opaque Inox sorts (flagged [[IsQuotient]]), whose equality is the `eqv` method of the class.
  *
@@ -62,12 +64,12 @@ class QuotientEncoding(override val s: Trees)(override val t: s.type)(using over
       val q = new ADTSort(qid, tparams, Seq(new ADTConstructor(abs, qid, Seq(field)).copiedFrom(sort)), Seq(IsQuotient(eqv)))
         .copiedFrom(sort)
       sort.id -> Quotient(sort, eqv, q, abs, rep)
-    }.toMap
+    }.toOrderedMap
 
     private val errors = mutable.LinkedHashSet.empty[(inox.utils.Position, String)]
     private def error(pos: inox.utils.Position, msg: String): Unit = errors += ((pos, msg))
 
-    private val viewCache = mutable.Map.empty[Identifier, View]
+    private val viewCache = MutableOrderedMap.empty[Identifier, View]
 
     /** The quotient whose boundary `id` is in, if any. */
     private def viewOf(id: Identifier): View = viewCache.getOrElseUpdate(id, {
@@ -89,7 +91,7 @@ class QuotientEncoding(override val s: Trees)(override val t: s.type)(using over
      *  Only the occurrences of the quotients in `tpe` are converted (not those in the type arguments that
      *  instantiate the type parameters in `tpe`). */
     private def convert(e: Expr, tpe: Type, from: View, to: View, pos: inox.utils.Position, what: => String): Expr =
-      val crossing = (from.toSet ++ to.toSet).filter(q => from != to)
+      val crossing = (from.toOrderedSet ++ to.toOrderedSet).filter(q => from != to)
       if crossing.isEmpty then e
       else typeOps.stripRefinements(tpe) match
         case ADTType(id, tps) if crossing(id) =>
@@ -111,7 +113,7 @@ class QuotientEncoding(override val s: Trees)(override val t: s.type)(using over
         case _ => e
 
     private def reachedIn(tpe: Type, qs: Set[Identifier]): Identifier =
-      typeOps.collect[Identifier] { case ADTType(id, _) if qs(id) => Set(id); case _ => Set() }(tpe).head
+      typeOps.collect[Identifier] { case ADTType(id, _) if qs(id) => OrderedSet(id); case _ => OrderedSet() }(tpe).head
 
     /** Translates the types and the expressions of a function on the side `view`. */
     class Translator(view: View, override val s: self.s.type = self.s, override val t: self.s.type = self.s)
@@ -123,7 +125,7 @@ class QuotientEncoding(override val s: Trees)(override val t: s.type)(using over
         case other => other
 
       private def checkInside(e: Expr): Unit = view.foreach { q =>
-        def reachesQ(tpe: Type) = reaches(tpe, Set(q))
+        def reachesQ(tpe: Type) = reaches(tpe, OrderedSet(q))
         e match
           case Equals(a, _) if reachesQ(a.getType) =>
             error(e.getPos, s"Values of the quotient ${name(q)} cannot be compared with `==` inside its own " +
@@ -143,7 +145,7 @@ class QuotientEncoding(override val s: Trees)(override val t: s.type)(using over
             val callee = viewOf(id)
             if callee == view then super.transform(e)
             else
-              val tpMap = (fd.tparams.map(_.tp) zip tps).toMap
+              val tpMap = (fd.tparams.map(_.tp) zip tps).toOrderedMap
               val newArgs = (fd.params zip args).map { (vd, arg) =>
                 convert(transform(arg), typeOps.instantiateType(vd.tpe, tpMap), view, callee, arg.getPos,
                   s"The argument `${vd.id.name}` of ${id.asString}")
@@ -189,7 +191,7 @@ class QuotientEncoding(override val s: Trees)(override val t: s.type)(using over
             error(pat.getPos, s"The quotient ${name(cons.sort)} cannot be matched outside of its definition")
           else
             val consView = sortView(cons.sort)
-            val crossing = (view.toSet ++ consView.toSet).filter(_ => view != consView)
+            val crossing = (view.toOrderedSet ++ consView.toOrderedSet).filter(_ => view != consView)
             (cons.fields zip subs).foreach {
               case (_, WildcardPattern(None)) =>
               case (vd, sub) if reaches(vd.tpe, crossing) =>
@@ -201,7 +203,7 @@ class QuotientEncoding(override val s: Trees)(override val t: s.type)(using over
 
         case UnapplyPattern(_, _, id, _, _) if viewOf(id) != view =>
           val fd = getFunction(id)
-          val crossing = (view.toSet ++ viewOf(id).toSet)
+          val crossing = (view.toOrderedSet ++ viewOf(id).toOrderedSet)
           if (fd.params.map(_.tpe) :+ fd.returnType).exists(reaches(_, crossing)) then
             error(pat.getPos, s"The extractor ${id.asString} cannot be used across the boundary of a quotient")
           super.transform(pat)

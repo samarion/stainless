@@ -14,6 +14,10 @@ import scala.reflect.ClassTag
   *  - `eqvHash` gives equal hashes to equivalent values;
   *  - every public method gives equal results on equivalent receivers (its congruence law).
   *
+  * When Stainless cannot prove a law on its own, a method of the class with the name and the parameters
+  * of the law, and no precondition, proves it: `eqvReflexive()`, `eqvSymmetric(b)`, `eqvTransitive(b, c)`,
+  * and `congruence_m(that, ...)` for a method `m`. Its body is the proof.
+  *
   * Outside the class, its methods and its companion object, a value of the class is opaque: Stainless
   * compares it with `eqv`, also as an element of a `Set` or a `Bag` and as a key of a `Map`, and it
   * rejects reading its fields, matching on its constructors and testing its type. Inside them, its

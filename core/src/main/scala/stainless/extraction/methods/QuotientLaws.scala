@@ -6,6 +6,8 @@ package methods
 
 import scala.collection.mutable
 
+import inox.collections.*
+
 import stainless.ast.SymbolIdentifier
 
 /** Prepares the classes that extend `stainless.lang.Quotient`, which the frontend flags [[QuotientClass]], for
@@ -29,7 +31,12 @@ import stainless.ast.SymbolIdentifier
  *      equivalent results if its result is a `C`, and equal ones otherwise.
  *
  *  The laws are ordinary ghost methods of the classes, with a postcondition that Stainless verifies. They are
- *  derived from `eqv` and from the functions they are about, so that they are verified with them. Functions
+ *  derived from `eqv` and from the functions they are about, so that they are verified with them. When Stainless
+ *  cannot prove a law on its own, the user can prove it: a method of the class (or a function of the companion
+ *  object) with the name and the parameters of the law (`eqvReflexive()`, `eqvSymmetric(b)`,
+ *  `eqvTransitive(b, c)`, `congruence_m(...)` for a member `m`), and without a precondition, gets the
+ *  specification of the law, and its body is the proof. [[DependencyGraph]] makes these proofs dependencies of the class, so that every program that uses
+ *  the class has them instead of the laws they prove. Functions
  *  whose parameters or result hold values of `C` nested in other types (such as a `Set[C]`) cannot be called
  *  from outside of the boundary (see [[innerfuns.QuotientEncoding]]), so they get no law.
  */
@@ -66,7 +73,7 @@ class QuotientLaws(override val s: Trees)(override val t: s.type)(using override
 
     /** The members of the quotient `root`, and the classes of its hierarchy. */
     private def membersOf(root: ClassDef): (Set[Identifier], Seq[FunDef]) =
-      val hierarchy = (root +: root.descendants).map(_.id).toSet
+      val hierarchy = (root +: root.descendants).map(_.id).toOrderedSet
       val rootPath = pathOf(root.id)
       // The companion object is extracted as a class when it has parents, which is not supported
       classes.values.filter(cd => cd.id != root.id && pathOf(cd.id) == rootPath).foreach { cd =>
@@ -140,7 +147,7 @@ class QuotientLaws(override val s: Trees)(override val t: s.type)(using override
       val ownerCd = owner.map(symbols.getClass(_))
       val receiverTpe = ownerCd.map(_.typed.toType)
       val sig = receiverTpe.toSeq ++ fd.params.map(_.tpe) :+ fd.returnType
-      val skip = fd.id == eqv || fd.flags.exists {
+      val skip = fd.id == eqv || QuotientLaws.isLawName(fd.id.name) || fd.flags.exists {
         case Private | Synthetic | IsInvariant | Law | IsAccessor(_) => true
         case Derived(_) => true
         case _ => false
@@ -151,7 +158,7 @@ class QuotientLaws(override val s: Trees)(override val t: s.type)(using override
         def eqvCall(a: Expr, b: Expr): Expr = MethodInvocation(a, eqv, Seq(), Seq(b)).setPos(pos)
 
         val tparams = fd.tparams.map(tpd => TypeParameterDef(tpd.tp.freshen).setPos(tpd))
-        val tpMap: Map[Type, Type] = (fd.tparams.map(_.tp) zip tparams.map(_.tp)).toMap
+        val tpMap: Map[Type, Type] = (fd.tparams.map(_.tp) zip tparams.map(_.tp)).toOrderedMap
         def inst(tpe: Type): Type = typeOps.instantiateType(tpe, tpMap.collect { case (tp: TypeParameter, t) => tp -> t })
 
         // The second receiver, if `fd` is a method
@@ -167,7 +174,7 @@ class QuotientLaws(override val s: Trees)(override val t: s.type)(using override
         val tps = tparams.map(_.tp)
 
         def instSpec(e: Expr, receiver: Option[Expr], args: Seq[Expr]): Expr =
-          val subst: Map[Variable, Expr] = (fd.params.map(_.toVariable) zip args).toMap
+          val subst: Map[Variable, Expr] = (fd.params.map(_.toVariable) zip args).toOrderedMap
           val replaced = exprOps.replaceFromSymbols(subst, e)
           val withThis = receiver.fold(replaced)(r => exprOps.postMap {
             case _: This => Some(r)
@@ -199,8 +206,46 @@ class QuotientLaws(override val s: Trees)(override val t: s.type)(using override
           Some(andJoin(equivalences ++ pres)), post, flags, pos)
         Some(law)
 
+    /** The member that the user wrote to prove `law`: a method of the same class, or a function of the companion
+     *  object, with the same name. */
+    private def userLaw(law: FunDef, members: Seq[FunDef], rootPath: Option[Seq[String]]): Option[FunDef] =
+      val owner = methodOf(law)
+      members.find(fd => fd.id.name == law.id.name && methodOf(fd) == owner)
+
+    /** The proof `user` of `law`, with the precondition of `law` and its postcondition added to the one of `user`. */
+    private def mergeLaw(law: FunDef, user: FunDef): Option[FunDef] =
+      val pos = user.getPos
+      if exprOps.preconditionOf(user.fullBody).isDefined then
+        // A precondition would weaken the law
+        error(pos, s"The law ${user.id.asString} cannot have a precondition: it gets the one of the law")
+        None
+      else if user.tparams.size != law.tparams.size || user.params.size != law.params.size then
+        error(pos, s"The law ${user.id.asString} must have the type parameters and parameters " +
+          law.tparams.map(_.asString).mkString("[", ", ", "]") + law.params.map(_.asString).mkString("(", ", ", ")"))
+        None
+      else
+        val tpMap: Map[TypeParameter, Type] = (law.tparams.map(_.tp) zip user.tparams.map(_.tp)).toOrderedMap
+        val lawParams = law.params.map(vd => vd.copy(tpe = typeOps.instantiateType(vd.tpe, tpMap)))
+        (lawParams zip user.params).find((l, u) => !isSubtypeOf(l.tpe, u.tpe) || !isSubtypeOf(u.tpe, l.tpe)) match
+          case Some((l, u)) =>
+            error(u.getPos, s"The parameter `${u.id.name}` of the law ${user.id.asString} must have type ${l.tpe.asString}")
+            None
+          case None =>
+            val subst: Map[Variable, Expr] = (law.params.map(_.toVariable) zip user.params.map(_.toVariable)).toOrderedMap
+            def adapt(e: Expr): Expr = exprOps.replaceFromSymbols(subst, typeOps.instantiateType(e, tpMap))
+            val lawPre = exprOps.preconditionOf(law.fullBody).map(adapt)
+            val lawPost = exprOps.postconditionOf(law.fullBody).get.body
+            val res = exprOps.postconditionOf(user.fullBody).map(_.params.head)
+              .getOrElse(ValDef.fresh("res", user.returnType).setPos(pos))
+            val userPost = exprOps.postconditionOf(user.fullBody).map(_.body)
+            val body = exprOps.withoutSpecs(user.fullBody).getOrElse(NoTree(user.returnType).setPos(pos))
+            val newBody = exprOps.withPostcondition(
+              exprOps.withPrecondition(body, lawPre),
+              Some(Lambda(Seq(res), andJoin(userPost.toSeq :+ adapt(lawPost))).setPos(pos)))
+            Some(user.copy(fullBody = newBody, flags = (user.flags :+ Ghost).distinct).copiedFrom(user))
+
     lazy val result: s.Symbols =
-      val tagged = mutable.Map.empty[Identifier, FunDef]
+      val tagged = MutableOrderedMap.empty[Identifier, FunDef]
       val laws = mutable.ListBuffer.empty[FunDef]
       roots.foreach { case (root, eqv) =>
         checkRoot(root, eqv)
@@ -212,8 +257,12 @@ class QuotientLaws(override val s: Trees)(override val t: s.type)(using override
             else tagged(fd.id) = fd0.copy(flags = (fd0.flags :+ QuotientMember(root.id)).distinct).copiedFrom(fd0)
           }
         }
-        laws ++= equivalenceLaws(root, eqv)
-        laws ++= members.flatMap(congruenceLaw(root, eqv, hierarchy, _))
+        val rootPath = pathOf(root.id)
+        (equivalenceLaws(root, eqv) ++ members.flatMap(congruenceLaw(root, eqv, hierarchy, _))).foreach { law =>
+          userLaw(law, members, rootPath) match
+            case Some(user) => mergeLaw(law, tagged(user.id)).foreach(merged => tagged(user.id) = merged)
+            case None => laws += law
+        }
       }
       if errors.nonEmpty then
         errors.toSeq.sortBy(_._1).foreach { case (pos, msg) => context.reporter.error(pos, msg) }
@@ -221,6 +270,10 @@ class QuotientLaws(override val s: Trees)(override val t: s.type)(using override
       symbols.withFunctions(tagged.values.toSeq ++ laws.toSeq)
 
 object QuotientLaws:
+  /** The names of the laws, which the user may define to prove them. */
+  def isLawName(name: String): Boolean =
+    name == "eqvReflexive" || name == "eqvSymmetric" || name == "eqvTransitive" || name.startsWith("congruence_")
+
   def apply(tr: Trees)(using inox.Context): ExtractionPipeline {
     val s: tr.type
     val t: tr.type
