@@ -151,6 +151,8 @@ lazy val commonSettings: Seq[Setting[_]] = artifactSettings ++ Seq(
   IntegrationTest / testOptions := Seq(Tests.Argument("-oDF")),
 )
 
+lazy val ghostFreeClasses = taskKey[File]("The classes of the Stainless library, compiled with the ghost elimination of the Stainless compiler plugin")
+
 lazy val stainlessLibSettings: Seq[Setting[_]] = artifactSettings ++ Seq(
   scalacOptions ++= Seq(
     "-deprecation",
@@ -296,7 +298,38 @@ lazy val `stainless-library` = (project in file("frontends") / "library")
     description := "The Stainless library: the specification constructs, annotations and verified data structures of the Stainless verification framework",
     scalaVersion := stainlessScalaVersion,
     crossVersion := CrossVersion.binary,
-    Compile / scalaSource := baseDirectory.value / "stainless"
+    Compile / scalaSource := baseDirectory.value / "stainless",
+    ghostFreeClasses := {
+      val plugin = (LocalProject("stainless-dotty") / Compile / assembly).value
+      val out = target.value / "ghost-free-classes"
+      IO.delete(out)
+      IO.createDirectory(out)
+      val classpath = (Compile / dependencyClasspath).value.files.mkString(java.io.File.pathSeparator)
+      val args = Seq(
+        "-d", out.getAbsolutePath, "-classpath", classpath,
+        s"-Xplugin:${plugin.getAbsolutePath}", "-P:stainless:verify:false", "-P:stainless:ghost-elim:true",
+      ) ++ (Compile / scalacOptions).value ++ (Compile / sources).value.map(_.getAbsolutePath)
+      val argFile = target.value / "ghost-free-classes.args"
+      // An argument file of the compiler takes one argument per line, quoted if it contains spaces.
+      IO.writeLines(argFile, args.map(a => if (a.exists(_.isWhitespace)) "\"" + a + "\"" else a))
+      val javaCommand = javaHome.value.map(_ / "bin" / "java").map(_.getAbsolutePath).getOrElse("java")
+      val compilerClasspath = scalaInstance.value.allJars.mkString(java.io.File.pathSeparator)
+      val log = streams.value.log
+      log.info(s"Compiling the Stainless library without its ghost code to $out")
+      val exit = scala.sys.process.Process(Seq(javaCommand, "-Xss64M", "-cp", compilerClasspath, "dotty.tools.dotc.Main", s"@$argFile")) ! log
+      if (exit != 0) sys.error("Compiling the Stainless library with ghost elimination failed")
+      out
+    },
+    // The published jar holds the library compiled with the ghost elimination of the Stainless compiler plugin, as
+    // sbt-stainless compiles it: the contracts, lemmas and other ghost code of the library do not run, and its
+    // operations run as fast as their unverified counterparts. The elimination runs after pickling, so the TASTy files
+    // of the jar still hold all of it, as does the sources jar, from which Stainless verifies against the library.
+    Compile / packageBin / mappings := {
+      val classDir = (Compile / classDirectory).value
+      val out = ghostFreeClasses.value
+      val others = (Compile / packageBin / mappings).value.filter { case (file, _) => file.relativeTo(classDir).isEmpty }
+      others ++ Path.allSubpaths(out).filter(_._1.isFile)
+    },
   )
 
 lazy val `stainless-algebra` = (project in file("frontends") / "algebra")
