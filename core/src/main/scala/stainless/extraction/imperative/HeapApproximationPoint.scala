@@ -806,8 +806,11 @@ trait HeapApproximationPoints extends HeapApproximations {
     def withScope(scope: Int): HeapPointApproximation =
       if (scope == this.scope) this else copy(scope = scope)
 
-    /** The heap at `scope` in canonical form, without what nothing keeps alive: see `normalize` and `prune`. */
-    def finalize(scope: Int)(using Symbols): HeapPointApproximation = {
+    /** The heap at `scope` in canonical form, without what nothing keeps alive: see `normalize` and `prune`, which are repeated until
+     * neither changes the heap, as removing a dead object can let `normalize` resolve an object that the dead one also pointed into.
+     */
+    @tailrec
+    final def finalize(scope: Int)(using Symbols): HeapPointApproximation = {
       if (isFinalized && scope == this.scope) {
         return this
       }
@@ -819,9 +822,11 @@ trait HeapApproximationPoints extends HeapApproximations {
       // removed nothing, so that nothing is dead.
       if (pruned.objects.size == normalized.objects.size && (normalized.scope == scope || pruned.normalize.eq(pruned))) {
         pruned.isFinalized = true
+
+        return pruned
       }
 
-      pruned
+      pruned.finalize(scope)
     }
 
     /** The heap in canonical form: each object that may point to several targets points to a single one when it can, until none
