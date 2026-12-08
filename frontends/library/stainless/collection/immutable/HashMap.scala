@@ -245,7 +245,8 @@ case class HashMap[K, V](root: NTrie[List[(K, V)]], hashF: MixedHash[K]) {
 }
 
 /** The hash of the trie: the given hash, folded to 32 bits and spread by Scala's `improve` (as Scala's `HashMap`
-  * does with `##`), as a key of the trie (`ChampBits.ukey`). Only performance depends on it: the map is correct for
+  * does with `##`), then reversed, as a key of the trie (`ChampBits.ukey`). The trie then reads the bits of `improve`
+  * in the order Scala's does. Only performance depends on it: the map is correct for
   * any hash.
   */
 @library
@@ -264,8 +265,14 @@ object MixedHash {
     h ^ (h >>> 10)
   }
 
+  /** `Integer.reverse`: the trie reads the hash from its top bits, and Scala's from its bottom bits, which `improve`
+    * spreads best.
+    */
+  @pure @extern
+  def reverse(h: Int): Int = Integer.reverse(h)
+
   def mix(h: Long): Long = {
-    ChampBits.ukey(improve(wrapping((h ^ (h >>> 32)).toInt)))
+    ChampBits.ukey(reverse(improve(wrapping((h ^ (h >>> 32)).toInt))))
   }.ensuring(res => validKey(res))
 }
 

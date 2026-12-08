@@ -90,8 +90,7 @@ object ChampOps {
   /** The trie at (pre, s) of the leaf `(u0, b0)` once `key`, of hash `u`, is bound to `v`. */
   def updatedLeaf[K, V](u0: Long, b0: List[(K, V)], u: Long, key: K, v: V, @ghost pre: Long, s: Long): T[K, V] = {
     require(validPos(s) && aligned(pre, s) && inPos(u0, pre, s) && inPos(u, pre, s))
-    @ghost val t: T[K, V] = NLeaf(u0, b0)
-    ghostExpr(lemmaShape(t, pre, s))
+    ghostExpr(lemmaShape(NLeaf(u0, b0), pre, s))
     if (u == u0) NLeaf(u, bucketUpdated(Some(b0), key, v))
     else splitAt(u, key, v, u0, b0, pre, s)
   }.ensuring(res => valid(res, pre, s) && ((u != u0 || removeKey(b0, key).nonEmpty) ==> isSub(res)) &&
@@ -157,28 +156,26 @@ object ChampOps {
           lemmaValidChild(n, pre, s, i)
           lemmaShape(child(n, i), childPre(pre, i, s), s - 5L)
         })
-        @ghost val cl = toList(child(n, i), s - 5L)
-        @ghost val nb: Option[List[(K, V)]] = Some(bucketUpdated(getValueByKey(cl, u), key, v))
         if (ChampNode.hasData(n, i)) {
           val u0 = ChampNode.dataHash(n, i)
           val k0 = ChampNode.dataKey(n, i)
           if (u0 == u && k0 == key) {
-            ghostExpr(lemmaNodeSet(n, NLeaf(u, Cons((key, v), Nil[(K, V)]())), pre, s, u, nb))
+            ghostExpr(lemmaNodeSet(n, NLeaf(u, Cons((key, v), Nil[(K, V)]())), pre, s, u, Some(bucketUpdated(getValueByKey(toList(child(n, i), s - 5L), u), key, v))))
             ChampNode.setValue(n, i, u, key, v)
           } else {
             val c2 = updatedLeaf(u0, Cons((k0, ChampNode.dataValue(n, i)), Nil[(K, V)]()), u, key, v, childPre(pre, i, s), s - 5L)
-            ghostExpr(lemmaNodeSet(n, c2, pre, s, u, nb))
+            ghostExpr(lemmaNodeSet(n, c2, pre, s, u, Some(bucketUpdated(getValueByKey(toList(child(n, i), s - 5L), u), key, v))))
             ChampNode.migrateToSub(n, i, c2)
           }
         } else if (ChampNode.hasSub(n, i)) {
           val c2 = updatedAt(ChampNode.subNode(n, i), u, key, v, childPre(pre, i, s), s - 5L)
-          ghostExpr(lemmaNodeSet(n, c2, pre, s, u, nb))
+          ghostExpr(lemmaNodeSet(n, c2, pre, s, u, Some(bucketUpdated(getValueByKey(toList(child(n, i), s - 5L), u), key, v))))
           c2 match {
             case NLeaf(h, Cons((k1, v1), Nil())) => ChampNode.migrateToData(n, i, h, k1, v1)
             case _ => ChampNode.setSub(n, i, c2)
           }
         } else {
-          ghostExpr(lemmaNodeSet(n, NLeaf(u, Cons((key, v), Nil[(K, V)]())), pre, s, u, nb))
+          ghostExpr(lemmaNodeSet(n, NLeaf(u, Cons((key, v), Nil[(K, V)]())), pre, s, u, Some(bucketUpdated(getValueByKey(toList(child(n, i), s - 5L), u), key, v))))
           ChampNode.insertValue(n, i, u, key, v)
         }
       case NLeaf(u0, b0) => updatedLeaf(u0, b0, u, key, v, pre, s)
@@ -230,11 +227,9 @@ object ChampOps {
           lemmaValidChild(n, pre, s, i)
           lemmaShape(child(n, i), childPre(pre, i, s), s - 5L)
         })
-        @ghost val cl = toList(child(n, i), s - 5L)
-        @ghost val nb: Option[List[(K, V)]] = bucketRemoved(getValueByKey(cl, u), key)
         if (ChampNode.hasData(n, i)) {
           if (ChampNode.dataHash(n, i) == u && ChampNode.dataKey(n, i) == key) {
-            ghostExpr(lemmaNodeSet(n, NEmpty[List[(K, V)]](), pre, s, u, nb))
+            ghostExpr(lemmaNodeSet(n, NEmpty[List[(K, V)]](), pre, s, u, bucketRemoved(getValueByKey(toList(child(n, i), s - 5L), u), key)))
             val n2 = ChampNode.removeValue(n, i)
             if (ChampNode.isEmptyNode(n2)) {
               ghostExpr(lemmaEmptyNode(n2, s))
@@ -254,7 +249,7 @@ object ChampOps {
           }
         } else if (ChampNode.hasSub(n, i)) {
           val c2 = removedAt(ChampNode.subNode(n, i), u, key, childPre(pre, i, s), s - 5L)
-          ghostExpr(lemmaNodeSet(n, c2, pre, s, u, nb))
+          ghostExpr(lemmaNodeSet(n, c2, pre, s, u, bucketRemoved(getValueByKey(toList(child(n, i), s - 5L), u), key)))
           c2 match {
             case NEmpty() =>
               val n2 = ChampNode.removeSub(n, i)
@@ -268,7 +263,7 @@ object ChampOps {
               if (j >= 0L) {
                 ghostExpr({
                   lemmaSingle(c2n, j, childPre(pre, i, s), s - 5L)
-                  lemmaNodeSet(n, child(c2n, j), pre, s, u, nb)
+                  lemmaNodeSet(n, child(c2n, j), pre, s, u, bucketRemoved(getValueByKey(toList(child(n, i), s - 5L), u), key))
                 })
                 ChampNode.migrateToData(n, i, ChampNode.dataHash(c2n, j), ChampNode.dataKey(c2n, j), ChampNode.dataValue(c2n, j))
               } else ChampNode.setSub(n, i, c2n)
@@ -276,7 +271,7 @@ object ChampOps {
           }
         } else {
           ghostExpr({
-            lemmaNodeSet(n, NEmpty[List[(K, V)]](), pre, s, u, nb)
+            lemmaNodeSet(n, NEmpty[List[(K, V)]](), pre, s, u, bucketRemoved(getValueByKey(toList(child(n, i), s - 5L), u), key))
             lemmaRemoveAbsent(toList(n, s), u)
           })
           t
