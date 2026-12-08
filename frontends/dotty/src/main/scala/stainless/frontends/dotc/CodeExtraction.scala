@@ -621,6 +621,18 @@ class CodeExtraction(inoxCtx: inox.Context,
         })
     }
 
+  /** The flag of a class that extends `stainless.lang.Quotient`, which names its method `eqv`. The trait
+    * is ignored, so it isn't a parent of the class for Stainless (see `stainless.extraction.methods.QuotientLaws`). */
+  private def isQuotientParent(parent: tpd.Tree): Boolean =
+    parent.tpe.typeSymbol.fullName.toString == "stainless.lang.Quotient"
+
+  private def quotientFlag(sym: ClassSymbol, template: tpd.Template)(using pos: SourcePosition): Option[xt.Flag] =
+    if (!template.parents.exists(isQuotientParent)) None
+    else sym.info.decl(termName("eqv")).symbol match {
+      case eqv if eqv.exists && (eqv `is` Method) => Some(xt.QuotientClass(getIdentifier(eqv)))
+      case _ => outOfSubsetError(pos, s"The quotient ${sym.name.show} must define its method `eqv` itself")
+    }
+
   private def extractClass(td: tpd.TypeDef)(using dctx: DefContext): (xt.ClassDef, Seq[xt.FunDef], Seq[xt.TypeDef], Seq[xt.ClassDef]) = {
     val sym = td.symbol.asClass
     val id = getIdentifier(sym)
@@ -640,7 +652,8 @@ class CodeExtraction(inoxCtx: inox.Context,
       (if (sym `is` Trait) Some(xt.IsTrait) else None) ++
       selfTypeClass(sym)(using td.sourcePos).map(self => xt.SelfType(xt.ClassType(getIdentifier(self), Seq.empty).setPos(td.sourcePos))) ++
       (if (!isAbstractClass && !isValueClass && !(sym `is` Case) && !(sym `is` ModuleClass)) Some(xt.IsPlainClass) else None) ++
-      (if (overridesEquals(sym)) Some(xt.OverridesEquals) else None)
+      (if (overridesEquals(sym)) Some(xt.OverridesEquals) else None) ++
+      quotientFlag(sym, template)(using td.sourcePos)
 
     val tparams = extractTypeParams(sym.asClass.typeParams)(using DefContext())
 
@@ -655,6 +668,7 @@ class CodeExtraction(inoxCtx: inox.Context,
     val inLibrary = flags exists (_.name == "library")
     val parents = template.parents
       .filter(isValidParent(_, inLibrary))
+      .filterNot(isQuotientParent)
       .map(p => extractType(p.tpe)(using tpCtx.setResolveTypes(true), p.sourcePos).stripToplevelRefinement)
       .collect {
         case ct: xt.ClassType => ct
