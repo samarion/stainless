@@ -2239,8 +2239,45 @@ trait CodeGeneration { self: CompilationUnit =>
       pech.freeze
     }
 
+    // The value of a quotient (see `inox.ast.Definitions.IsQuotient`) is equal to the values whose representation is
+    // equivalent to its own by `eqv`, and they all have the same hash
+    val quotientEqv = cons.getSort.flags.collectFirst { case IsQuotient(eqv) => getFunction(eqv) }
+
+    // definition of the equals of a quotient
+    for (eqv <- quotientEqv) {
+      val emh = cf.addMethod("Z", "equals", s"L$ObjectClass;")
+      emh.setFlags((
+        METHOD_ACC_PUBLIC |
+        METHOD_ACC_FINAL
+      ).asInstanceOf[U2])
+
+      val ech = emh.codeHandler
+      val notEq = ech.getFreshLabel("noteq")
+      val rep = cons.fields.head
+      val repJvm = typeToJVM(rep.getType)
+      val (fcn, fmn, fms) = getFunDefInfo(eqv)
+
+      ech << ALoad(1) << InstanceOf(cName) << IfEq(notEq)
+      ech << ALoad(0) << GetField(cName, monitorID.name, s"L$MonitorClass;")
+      if (eqv.tparams.nonEmpty) ech << ALoad(0) << GetField(cName, tpsID.name, "[I")
+      ech << ALoad(0) << GetField(cName, rep.id.name, repJvm)
+      ech << ALoad(1) << CheckCast(cName) << GetField(cName, rep.id.name, repJvm)
+      ech << InvokeStatic(fcn, fmn, fms) << IRETURN
+      ech << Label(notEq) << Ldc(0) << IRETURN
+      ech.freeze
+
+      val hmh = cf.addMethod("I", "hashCode", "")
+      hmh.setFlags((
+        METHOD_ACC_PUBLIC |
+        METHOD_ACC_FINAL
+      ).asInstanceOf[U2])
+      val hch = hmh.codeHandler
+      hch << Ldc(0) << IRETURN
+      hch.freeze
+    }
+
     // definition of equals
-    locally {
+    if (quotientEqv.isEmpty) {
       val emh = cf.addMethod("Z", "equals", s"L$ObjectClass;")
       emh.setFlags((
         METHOD_ACC_PUBLIC |
@@ -2288,7 +2325,7 @@ trait CodeGeneration { self: CompilationUnit =>
     }
 
     // definition of hashcode
-    locally {
+    if (quotientEqv.isEmpty) {
       val hashFieldName = "$stainless$hashCode"
       cf.addField("I", hashFieldName).setFlags(FIELD_ACC_PRIVATE)
       val hmh = cf.addMethod("I", "hashCode", "")
