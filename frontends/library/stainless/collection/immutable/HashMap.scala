@@ -57,10 +57,8 @@ case class HashMap[K, V](root: NTrie[List[(K, V)]], hashF: Hashable[K]) {
         check(false)
       }
     })
-    NTrie.get(root, hash) match {
-      case Some(bucket) => getPair(bucket, key).isDefined
-      case None() => false
-    }
+    ghostExpr(HashMap.lemmaLookup(root, hash, key))
+    HashMap.lookupAt(root, hash, key, 0L, 60L).isDefined
   }.ensuring(res => res == map.contains(key))
 
   def get(key: K): Option[V] = {
@@ -80,13 +78,8 @@ case class HashMap[K, V](root: NTrie[List[(K, V)]], hashF: Hashable[K]) {
         check(false)
       }
     })
-    NTrie.get(root, hash) match {
-      case Some(bucket) => getPair(bucket, key) match {
-        case Some(p) => Some(p._2)
-        case None() => None[V]()
-      }
-      case None() => None[V]()
-    }
+    ghostExpr(HashMap.lemmaLookup(root, hash, key))
+    HashMap.lookupAt(root, hash, key, 0L, 60L)
   }.ensuring(res => res == map.get(key))
 
   def updated(key: K, v: V): HashMap[K, V] = {
@@ -508,6 +501,72 @@ object HashMap {
     require(noDuplicateKeys(bucket) && !getPair(bucket, key).isDefined)
     lemmaRemoveKey(bucket, key)
   }.ensuring(_ => bucketRemoved(Some(bucket), key) == Some(bucket))
+
+  /** The value of `key` in a bucket. */
+  def bucketGet[K, V](b: List[(K, V)], key: K): Option[V] = {
+    decreases(b)
+    b match {
+      case Cons(hd, tl) => if (hd._1 == key) Some(hd._2) else bucketGet(tl, key)
+      case Nil() => None[V]()
+    }
+  }
+
+  @ghost
+  def lemmaBucketGet[K, V](b: List[(K, V)], key: K): Unit = {
+    require(noDuplicateKeys(b))
+    decreases(b)
+    b match {
+      case Cons(hd, tl) => if (hd._1 != key) lemmaBucketGet(tl, key)
+      case Nil() => ()
+    }
+  }.ensuring(_ => bucketGet(b, key) == (getPair(b, key) match {
+    case Some(p) => Some(p._2)
+    case None() => None[V]()
+  }))
+
+  /** The value of `key` in the bucket of an optional hash, if any. */
+  @ghost
+  def optBucketGet[K, V](o: Option[List[(K, V)]], key: K): Option[V] = o match {
+    case Some(b) => bucketGet(b, key)
+    case None() => None[V]()
+  }
+
+  /** `NTrie.getAt` followed by `bucketGet`, in one walk that builds no intermediate `Option`. */
+  def lookupAt[K, V](t: NTrie[List[(K, V)]], k: Long, key: K, @ghost pre: Long, s: Long): Option[V] = {
+    require(validPos(s) && NibbleBits.aligned(pre, s) && NTrie.valid(t, pre, s) && NibbleBits.inPos(k, pre, s))
+    decreases(s + 4L)
+    t match {
+      case NEmpty() => None[V]()
+      case NLeaf(k2, b) => if (k == k2) bucketGet(b, key) else None[V]()
+      case n: NNode[List[(K, V)]] =>
+        val i = NibbleBits.idx(k, s)
+        ghostExpr({
+          NibbleBits.lemmaToChild(k, pre, s)
+          NTrie.lemmaValidChild(n, pre, s, i)
+        })
+        lookupAt(NTrie.child(n, i), k, key, NibbleBits.childPre(pre, i, s), s - 4L)
+    }
+  }.ensuring(res => res == optBucketGet(NTrie.getAt(t, k, pre, s), key))
+
+  @ghost
+  def lemmaLookup[K, V](root: NTrie[List[(K, V)]], k: Long, key: K): Unit = {
+    require(NTrie.validRoot(root) && (NTrie.get(root, k) match {
+      case Some(b) => noDuplicateKeys(b)
+      case None() => true
+    }))
+    NibbleBits.lemmaRoot(k)
+    NTrie.get(root, k) match {
+      case Some(b) => lemmaBucketGet(b, key)
+      case None() => ()
+    }
+  }.ensuring(_ => NibbleBits.validPos(60L) && NibbleBits.aligned(0L, 60L) && NibbleBits.inPos(k, 0L, 60L) &&
+    lookupAt(root, k, key, 0L, 60L) == (NTrie.get(root, k) match {
+      case Some(b) => getPair(b, key) match {
+        case Some(p) => Some(p._2)
+        case None() => None[V]()
+      }
+      case None() => None[V]()
+    }))
 
   /** The bucket of a key's hash once the key is bound to `v`. */
   def bucketUpdated[K, V](cur: Option[List[(K, V)]], key: K, v: V): List[(K, V)] = cur match {
