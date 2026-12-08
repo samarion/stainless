@@ -2513,10 +2513,34 @@ class CodeExtraction(inoxCtx: inox.Context,
       )
   }
 
+  /** The property of the law `name` of the quotient `qual.this` (see `stainless.lang.Quotient`). */
+  private def quotientLaw(tr: tpd.Tree, qual: tpd.Tree, name: String, args: Seq[tpd.Tree])(using dctx: DefContext): xt.Expr = {
+    given pos: SourcePosition = tr.sourcePos
+    val eqv = qual.tpe.widen.classSymbol.info.member(termName("eqv")).symbol
+    if (!eqv.exists) outOfSubsetError(tr, s"Cannot find the method `eqv` of the quotient")
+    val ths = extractTree(qual)
+    val vds = args.map(a => xt.ValDef.fresh("x", extractType(a)).setPos(pos))
+    val vs = vds.map(_.toVariable)
+    def eqvCall(a: xt.Expr, b: xt.Expr): xt.Expr = xt.MethodInvocation(a, getIdentifier(eqv), Seq(), Seq(b)).setPos(pos)
+    val prop = (name, vs) match {
+      case ("eqvReflexive", Seq()) => eqvCall(ths, ths)
+      case ("eqvSymmetric", Seq(that)) => xt.Equals(eqvCall(ths, that), eqvCall(that, ths)).setPos(pos)
+      case ("eqvTransitive", Seq(b, c)) =>
+        xt.Or(xt.Not(xt.And(eqvCall(ths, b), eqvCall(b, c)).setPos(pos)).setPos(pos), eqvCall(ths, c)).setPos(pos)
+      case _ => outOfSubsetError(tr, s"Unexpected call to the law $name of the quotient")
+    }
+    (vds zip args).foldRight(prop) { case ((vd, a), body) => xt.Let(vd, extractTree(a), body).setPos(pos) }
+  }
+
   private def extractCall(tr: tpd.Tree, rec: Option[tpd.Tree], sym: Symbol, tps: Seq[tpd.Tree], args: Seq[tpd.Tree])(using dctx: DefContext): xt.Expr = {
     if (isSyntheticArrayAccessor(sym))
       outOfSubsetError(tr, s"Stainless does not support references to the synthetic accessor `${sym.name.toString}`")
     rec match {
+    // The default of a law of `stainless.lang.Quotient`, which Stainless ignores: its property
+    case Some(sup @ Super(qual, _)) if sym.owner.fullName.toString == "stainless.lang.Quotient" &&
+        Seq("eqvReflexive", "eqvSymmetric", "eqvTransitive").contains(sym.name.toString) =>
+      quotientLaw(tr, qual, sym.name.toString, args)
+
     // A super call within a trait, which the compiler calls through a super accessor of the trait
     case None | Some(This(_)) if sym.name.is(NameKinds.SuperAccessorName) =>
       val trt = sym.owner

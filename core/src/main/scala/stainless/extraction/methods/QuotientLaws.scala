@@ -33,10 +33,12 @@ import stainless.ast.SymbolIdentifier
  *  The laws are ordinary ghost methods of the classes, with a postcondition that Stainless verifies. They are
  *  derived from `eqv` and from the functions they are about, so that they are verified with them. When Stainless
  *  cannot prove a law on its own, the user can prove it: a method of the class (or a function of the companion
- *  object) with the name and the parameters of the law (`eqvReflexive()`, `eqvSymmetric(b)`,
- *  `eqvTransitive(b, c)`, `congruence_m(...)` for a member `m`) gets the specification of the law, and its body
- *  is the proof. Its own precondition, such as the one of the law, must follow from the one of the law. [[DependencyGraph]] makes these proofs dependencies of the class, so that every program that uses
- *  the class has them instead of the laws they prove. Functions
+ *  object) with the name and the parameters of the law gets the specification of the law, and its body is the
+ *  proof. For the laws of `eqv`, it overrides one of the defaults of `stainless.lang.Quotient` (`eqvReflexive`,
+ *  `eqvSymmetric(b)`, `eqvTransitive(b, c)`), which must return `true`, and whose call with `super` the frontend
+ *  extracts as the property. For a congruence law, it is named `congruence_m` for the member `m`. Its own
+ *  precondition must follow from the one of the law. [[DependencyGraph]] makes these proofs dependencies of the
+ *  class, so that every program that uses the class has them instead of the laws they prove. Functions
  *  whose parameters or result hold values of `C` nested in other types (such as a `Set[C]`) cannot be called
  *  from outside of the boundary (see [[innerfuns.QuotientEncoding]]), so they get no law.
  */
@@ -242,7 +244,10 @@ class QuotientLaws(override val s: Trees)(override val t: s.type)(using override
               Assert(pre, Some("The precondition of the law implies the one of its proof"), body0).setPos(pre))
             val newBody = exprOps.withPostcondition(
               exprOps.withPrecondition(body, lawPre),
-              Some(Lambda(Seq(res), andJoin(userPost.toSeq :+ adapt(lawPost))).setPos(pos)))
+              // An override of a law of `stainless.lang.Quotient` must also return `true`
+              Some(Lambda(Seq(res), andJoin(
+                userPost.toSeq ++ Option.when(user.returnType == BooleanType())(res.toVariable) :+ adapt(lawPost)
+              )).setPos(pos)))
             Some(user.copy(fullBody = newBody, flags = (user.flags :+ Ghost).distinct).copiedFrom(user))
 
     lazy val result: s.Symbols =

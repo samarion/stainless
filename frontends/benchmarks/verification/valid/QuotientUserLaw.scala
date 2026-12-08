@@ -7,7 +7,7 @@ object QuotientUserLaw {
     case Cons(h, t) => (if (h == x) BigInt(1) else BigInt(0)) + countOf(t, x)
   }
 
-  /** Multisets as lists, compared by counts: `the transitivity law is proved by the user. */
+  /** Multisets as lists, compared by counts, whose laws the user proves. */
   case class MSet(l: List[BigInt]) extends Quotient[MSet] {
     def eqv(that: MSet): Boolean = forall((x: BigInt) => countOf(l, x) == countOf(that.l, x))
     def eqvHash: Int = 0
@@ -18,10 +18,11 @@ object QuotientUserLaw {
       require(eqv(that))
     }.ensuring(_ => count(x) == that.count(x))
 
-    /** A proof of the transitivity law, which gets its specification. */
-    def eqvTransitive(b: MSet, c: MSet): Unit = {
-      ()
-    }.ensuring(_ => !eqv(b) || !b.eqv(c) || count(0) == c.count(0))
+    /** A proof of the transitivity law, which overrides its default. */
+    override def eqvTransitive(b: MSet, c: MSet): Boolean = {
+      assert(!eqv(b) || !b.eqv(c) || count(0) == c.count(0))
+      super.eqvTransitive(b, c)
+    }
   }
 
   def client(a: MSet, b: MSet, x: BigInt): Unit = {
