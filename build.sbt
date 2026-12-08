@@ -323,7 +323,7 @@ lazy val `stainless-library` = (project in file("frontends") / "library")
     // The published jar holds the library compiled with the ghost elimination of the Stainless compiler plugin, as
     // sbt-stainless compiles it: the contracts, lemmas and other ghost code of the library do not run, and its
     // operations run as fast as their unverified counterparts. The elimination runs after pickling, so the TASTy files
-    // of the jar still hold all of it, as does the sources jar, from which Stainless verifies against the library.
+    // of the jar still hold all of it: Stainless verifies against them, or against the sources jar with sbt-stainless.
     Compile / packageBin / mappings := {
       val classDir = (Compile / classDirectory).value
       val out = ghostFreeClasses.value
