@@ -257,22 +257,21 @@ case class MixedHash[K](underlying: Hashable[K]) extends Hashable[K] {
 
 @library
 object MixedHash {
-  /** `scala.collection.Hashing.improve`. */
-  def improve(hcode: Int): Int = {
-    var h: Int = wrapping(hcode + ~(hcode << 9))
-    h = h ^ (h >>> 14)
-    h = wrapping(h + (h << 4))
-    h ^ (h >>> 10)
-  }
-
-  /** `Integer.reverse`: the trie reads the hash from its top bits, and Scala's from its bottom bits, which `improve`
-    * spreads best.
+  /** Folds `h` to 32 bits, mixes them as `scala.collection.Hashing.improve`, and reverses them: the trie reads the
+    * hash from its top bits, and Scala's from its bottom bits, which `improve` spreads best. The trie's correctness
+    * does not depend on the result, so it runs as plain JVM arithmetic.
     */
   @pure @extern
-  def reverse(h: Int): Int = Integer.reverse(h)
+  def scramble(h: Long): Int = {
+    val x = (h ^ (h >>> 32)).toInt
+    var y = x + ~(x << 9)
+    y = y ^ (y >>> 14)
+    y = y + (y << 4)
+    Integer.reverse(y ^ (y >>> 10))
+  }
 
   def mix(h: Long): Long = {
-    ChampBits.ukey(reverse(improve(wrapping((h ^ (h >>> 32)).toInt))))
+    ChampBits.ukey(scramble(h))
   }.ensuring(res => validKey(res))
 }
 

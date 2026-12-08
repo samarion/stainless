@@ -41,7 +41,7 @@ case class NNode[B](@ghost cs: List[NTrie[B]]) extends NTrie[B] {
   @ignore var dataMap: Int = 0
   @ignore var nodeMap: Int = 0
   @ignore var content: Array[AnyRef] = scala.compiletime.uninitialized
-  @ignore var hashes: Array[Long] = scala.compiletime.uninitialized
+  @ignore var hashes: Array[Int] = scala.compiletime.uninitialized
 }
 
 @library

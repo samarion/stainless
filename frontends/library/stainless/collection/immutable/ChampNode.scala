@@ -12,7 +12,7 @@ import java.lang.System.arraycopy
 
 /** The runtime layout of the nodes of a trie of buckets, `NTrie[List[(K, V)]]`, which is that of Scala's
   * `BitmapIndexedMapNode`: a child that is a leaf with a single binding is stored inline, its key and value in
-  * `content` and its hash in `hashes`, with its bit in `dataMap`; any other non-empty child (a node, or a leaf
+  * `content` and its hash in `hashes` (as an `Int`, like Scala's `originalHashes`), with its bit in `dataMap`; any other non-empty child (a node, or a leaf
   * whose bucket holds several bindings, which plays the part of Scala's `HashCollisionMapNode`) is stored at the end
   * of `content`, in reverse order, with its bit in `nodeMap`. The index of a child in either part is the number of
   * bits of the bitmap below its own.
@@ -42,7 +42,7 @@ object ChampNode {
   private def index(bitmap: Int, i: Long): Int = Integer.bitCount(bitmap & (bit(i) - 1))
 
   @ignore
-  private def make[K, V](dataMap: Int, nodeMap: Int, content: Array[AnyRef], hashes: Array[Long]): NNode[List[(K, V)]] = {
+  private def make[K, V](dataMap: Int, nodeMap: Int, content: Array[AnyRef], hashes: Array[Int]): NNode[List[(K, V)]] = {
     val n = new NNode[List[(K, V)]](null)
     n.dataMap = dataMap
     n.nodeMap = nodeMap
@@ -51,18 +51,22 @@ object ChampNode {
     n
   }
 
+  /** A key of the trie (35 bits, the low three zero, see `ChampBits.ukey`) as the `Int` stored in `hashes`, and back. */
+  @ignore @inline private def enc(h: Long): Int = (h >>> 3).toInt
+  @ignore @inline private def dec(x: Int): Long = (x.toLong & 0xffffffffL) << 3
+
   @ignore
-  private def insertHash(as: Array[Long], ix: Int, h: Long): Array[Long] = {
-    val res = new Array[Long](as.length + 1)
+  private def insertHash(as: Array[Int], ix: Int, h: Long): Array[Int] = {
+    val res = new Array[Int](as.length + 1)
     arraycopy(as, 0, res, 0, ix)
-    res(ix) = h
+    res(ix) = enc(h)
     arraycopy(as, ix, res, ix + 1, as.length - ix)
     res
   }
 
   @ignore
-  private def removeHash(as: Array[Long], ix: Int): Array[Long] = {
-    val res = new Array[Long](as.length - 1)
+  private def removeHash(as: Array[Int], ix: Int): Array[Int] = {
+    val res = new Array[Int](as.length - 1)
     arraycopy(as, 0, res, 0, ix)
     arraycopy(as, ix + 1, res, ix, as.length - ix - 1)
     res
@@ -85,7 +89,7 @@ object ChampNode {
   @pure @extern
   def dataHash[K, V](n: NNode[List[(K, V)]], i: Long): Long = {
     require(0L <= i && i < 32L && inlined(child(n, i)))
-    n.hashes(index(n.dataMap, i))
+    dec(n.hashes(index(n.dataMap, i)))
   }.ensuring(res => child(n, i) match {
     case NLeaf(h, _) => res == h
     case _ => false
@@ -227,9 +231,9 @@ object ChampNode {
   def node2[K, V](i1: Long, h1: Long, k1: K, v1: V, i2: Long, h2: Long, k2: K, v2: V): NNode[List[(K, V)]] = {
     require(0L <= i1 && i1 < 32L && 0L <= i2 && i2 < 32L && i1 != i2)
     if (i1 < i2)
-      make(bit(i1) | bit(i2), 0, Array[AnyRef](k1.asInstanceOf[AnyRef], v1.asInstanceOf[AnyRef], k2.asInstanceOf[AnyRef], v2.asInstanceOf[AnyRef]), Array(h1, h2))
+      make(bit(i1) | bit(i2), 0, Array[AnyRef](k1.asInstanceOf[AnyRef], v1.asInstanceOf[AnyRef], k2.asInstanceOf[AnyRef], v2.asInstanceOf[AnyRef]), Array(enc(h1), enc(h2)))
     else
-      make(bit(i1) | bit(i2), 0, Array[AnyRef](k2.asInstanceOf[AnyRef], v2.asInstanceOf[AnyRef], k1.asInstanceOf[AnyRef], v1.asInstanceOf[AnyRef]), Array(h2, h1))
+      make(bit(i1) | bit(i2), 0, Array[AnyRef](k2.asInstanceOf[AnyRef], v2.asInstanceOf[AnyRef], k1.asInstanceOf[AnyRef], v1.asInstanceOf[AnyRef]), Array(enc(h2), enc(h1)))
   }.ensuring(res => res == withChild(withChild(emptyNode[List[(K, V)]], i2, NLeaf(h2, Cons((k2, v2), Nil[(K, V)]()))),
     i1, NLeaf(h1, Cons((k1, v1), Nil[(K, V)]()))))
 
@@ -237,14 +241,14 @@ object ChampNode {
   @pure @extern
   def node1Sub[K, V](i1: Long, h1: Long, k1: K, v1: V, i2: Long, c2: NTrie[List[(K, V)]]): NNode[List[(K, V)]] = {
     require(0L <= i1 && i1 < 32L && 0L <= i2 && i2 < 32L && i1 != i2 && isSub(c2))
-    make(bit(i1), bit(i2), Array[AnyRef](k1.asInstanceOf[AnyRef], v1.asInstanceOf[AnyRef], c2), Array(h1))
+    make(bit(i1), bit(i2), Array[AnyRef](k1.asInstanceOf[AnyRef], v1.asInstanceOf[AnyRef], c2), Array(enc(h1)))
   }.ensuring(res => res == withChild(withChild(emptyNode[List[(K, V)]], i2, c2), i1, NLeaf(h1, Cons((k1, v1), Nil[(K, V)]()))))
 
   /** A node whose only child, stored at the end of `content`, is at `i`. */
   @pure @extern
   def nodeSub[K, V](i: Long, c: NTrie[List[(K, V)]]): NNode[List[(K, V)]] = {
     require(0L <= i && i < 32L && isSub(c))
-    make(0, bit(i), Array[AnyRef](c), new Array[Long](0))
+    make(0, bit(i), Array[AnyRef](c), new Array[Int](0))
   }.ensuring(res => res == withChild(emptyNode[List[(K, V)]], i, c))
 
   /** Whether a node has no children. */
