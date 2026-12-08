@@ -11,7 +11,7 @@ import stainless.lang.{ghost => ghostExpr, _}
 import stainless.proof.check
 import stainless.math.wrapping
 import HashMapLemmas._
-import NibbleBits.{validPos, validShift}
+import ChampBits.{validPos, validShift, validKey}
 
 /** A persistent hash map: a trie on the hashes of the keys (`NTrie`), whose leaves hold the bindings of the keys
   * that share a hash. `empty` mixes the hashes it is given (`MixedHash`), so that the trie stays shallow.
@@ -20,7 +20,7 @@ import NibbleBits.{validPos, validShift}
   * buckets, as a `ListLongMap` from hashes: the trie of buckets has that `ListLongMap` as its model.
   */
 @library
-case class HashMap[K, V](root: NTrie[List[(K, V)]], hashF: Hashable[K]) {
+case class HashMap[K, V](root: NTrie[List[(K, V)]], hashF: MixedHash[K]) {
 
   @ghost
   def valid: Boolean =
@@ -58,7 +58,7 @@ case class HashMap[K, V](root: NTrie[List[(K, V)]], hashF: Hashable[K]) {
       }
     })
     ghostExpr(HashMap.lemmaLookup(root, hash, key))
-    HashMap.lookupAt(root, hash, key, 0L, 60L).isDefined
+    ChampOps.lookupAt(root, hash, key, 0L, 30L).isDefined
   }.ensuring(res => res == map.contains(key))
 
   def get(key: K): Option[V] = {
@@ -79,7 +79,7 @@ case class HashMap[K, V](root: NTrie[List[(K, V)]], hashF: Hashable[K]) {
       }
     })
     ghostExpr(HashMap.lemmaLookup(root, hash, key))
-    HashMap.lookupAt(root, hash, key, 0L, 60L)
+    ChampOps.lookupAt(root, hash, key, 0L, 30L)
   }.ensuring(res => res == map.get(key))
 
   def updated(key: K, v: V): HashMap[K, V] = {
@@ -92,8 +92,8 @@ case class HashMap[K, V](root: NTrie[List[(K, V)]], hashF: Hashable[K]) {
         ListSpecs.forallContained(lm.toList, (k, v) => noDuplicateKeys(v), (hash, lm.apply(hash)))
       }
     })
-    val res = HashMap(NTrie.modified(root, hash,
-      (cur: Option[List[(K, V)]]) => Some[List[(K, V)]](HashMap.bucketUpdated(cur, key, v))), hashF)
+    ghostExpr(ChampBits.lemmaRoot(hash))
+    val res = HashMap(ChampOps.updatedAt(root, hash, key, v, 0L, 30L), hashF)
     ghostExpr({
       @ghost val current = TupleListOps.getValueByKey(NTrie.toList(root), hash)
       current match {
@@ -163,11 +163,11 @@ case class HashMap[K, V](root: NTrie[List[(K, V)]], hashF: Hashable[K]) {
       }
     })
     // A bucket left empty is removed from the trie
-    val f = (cur: Option[List[(K, V)]]) => HashMap.bucketRemoved(cur, key)
-    val res = HashMap(NTrie.modified(root, hash, f), hashF)
+    ghostExpr(ChampBits.lemmaRoot(hash))
+    val res = HashMap(ChampOps.removedAt(root, hash, key, 0L, 30L), hashF)
     ghostExpr({
       @ghost val current = TupleListOps.getValueByKey(NTrie.toList(root), hash)
-      check(NTrie.toList(res.root) == NTrie.modifiedList(NTrie.toList(root), hash, f))
+      check(NTrie.toList(res.root) == ChampOps.remList(NTrie.toList(root), hash, key))
       current match {
         case Some(bucket) => HashMap.lemmaBucketOf(NTrie.toList(root), hash, bucket, hashF)
         case None() => ()
@@ -182,13 +182,13 @@ case class HashMap[K, V](root: NTrie[List[(K, V)]], hashF: Hashable[K]) {
           case Some(bucket) =>
             HashMap.lemmaBucketRemovedAbsent(bucket, key)
             HashMap.lemmaInsertSame(NTrie.toList(root), hash, bucket)
-            check(NTrie.modifiedList(NTrie.toList(root), hash, f) ==
+            check(ChampOps.remList(NTrie.toList(root), hash, key) ==
               TupleListOps.insertStrictlySorted(NTrie.toList(root), hash, bucket))
           case None() =>
             if (TupleListOps.containsKey(NTrie.toList(root), hash))
               TupleListOps.lemmaContainsKeyImpliesGetValueByKeyDefined(NTrie.toList(root), hash)
             TupleListOps.lemmaRemoveStrictlySortedNotPresentPreserves(NTrie.toList(root), hash)
-            check(NTrie.modifiedList(NTrie.toList(root), hash, f) ==
+            check(ChampOps.remList(NTrie.toList(root), hash, key) ==
               TupleListOps.removeStrictlySorted(NTrie.toList(root), hash))
         }
         check(NTrie.toList(res.root) == NTrie.toList(root))
@@ -230,7 +230,7 @@ case class HashMap[K, V](root: NTrie[List[(K, V)]], hashF: Hashable[K]) {
   def toList: List[(K, V)] = {
     require(valid)
     ghostExpr(HashMap.lemmaExtractMapFlat(NTrie.toList(root), hashF))
-    HashMap.bindingsAt(root, Nil[(K, V)](), 60L)
+    HashMap.bindingsAt(root, Nil[(K, V)](), 30L)
   }.ensuring(res => res == map.toList)
 
   /** The number of bindings, in time linear in it. */
@@ -240,13 +240,13 @@ case class HashMap[K, V](root: NTrie[List[(K, V)]], hashF: Hashable[K]) {
       HashMap.lemmaExtractMapFlat(NTrie.toList(root), hashF)
       HashMap.lemmaFlatSize(NTrie.toList(root), Nil[(K, V)]())
     })
-    HashMap.sizeAt(root, 60L)
+    HashMap.sizeAt(root, 30L)
   }.ensuring(res => res == map.toList.size)
 }
 
-/** A hash whose bits are spread by a bijection, the finalizer of MurmurHash3: keys of different hashes keep
-  * different mixed hashes, and nearby hashes get unrelated ones. Only performance depends on it: the map is
-  * correct for any hash.
+/** The hash of the trie: the given hash, folded to 32 bits and spread by Scala's `improve` (as Scala's `HashMap`
+  * does with `##`), as a key of the trie (`ChampBits.ukey`). Only performance depends on it: the map is correct for
+  * any hash.
   */
 @library
 case class MixedHash[K](underlying: Hashable[K]) extends Hashable[K] {
@@ -256,13 +256,17 @@ case class MixedHash[K](underlying: Hashable[K]) extends Hashable[K] {
 
 @library
 object MixedHash {
-  def mix(h: Long): Long = {
-    val a = h ^ (h >>> 33)
-    val b = wrapping(a * 0xff51afd7ed558ccdL)
-    val c = b ^ (b >>> 33)
-    val d = wrapping(c * 0xc4ceb9fe1a85ec53L)
-    d ^ (d >>> 33)
+  /** `scala.collection.Hashing.improve`. */
+  def improve(hcode: Int): Int = {
+    var h: Int = wrapping(hcode + ~(hcode << 9))
+    h = h ^ (h >>> 14)
+    h = wrapping(h + (h << 4))
+    h ^ (h >>> 10)
   }
+
+  def mix(h: Long): Long = {
+    ChampBits.ukey(improve(wrapping((h ^ (h >>> 32)).toInt)))
+  }.ensuring(res => validKey(res))
 }
 
 @library
@@ -301,7 +305,7 @@ object HashMap {
   /** The bindings of the buckets of `t`, a trie at a position of shift `s`, before `acc`. */
   def bindingsAt[K, V](t: NTrie[List[(K, V)]], acc: List[(K, V)], s: Long): List[(K, V)] = {
     require(validPos(s))
-    decreases(s + 4L, BigInt(17))
+    decreases(s + 5L, BigInt(34))
     t match {
       case NEmpty() => acc
       case NLeaf(_, b) => revApp(b, acc)
@@ -309,15 +313,24 @@ object HashMap {
     }
   }.ensuring(res => res == flat(NTrie.toList(t, s), acc))
 
-  /** The bindings of the buckets of the children `i` to 15 of `n`, before `acc`. */
+  /** The bindings of the bucket of the child `i` of `n`, before `acc`. */
+  def bindingsChild[K, V](n: NNode[List[(K, V)]], i: Long, acc: List[(K, V)], s: Long): List[(K, V)] = {
+    require(validShift(s) && 0L <= i && i < 32L)
+    decreases(s + 5L, BigInt(0))
+    if (ChampNode.hasData(n, i)) Cons((ChampNode.dataKey(n, i), ChampNode.dataValue(n, i)), acc)
+    else if (ChampNode.hasSub(n, i)) bindingsAt(ChampNode.subNode(n, i), acc, s - 5L)
+    else acc
+  }.ensuring(res => res == flat(NTrie.toList(NTrie.child(n, i), s - 5L), acc))
+
+  /** The bindings of the buckets of the children `i` to 31 of `n`, before `acc`. */
   def bindingsFrom[K, V](n: NNode[List[(K, V)]], i: Long, acc: List[(K, V)], s: Long): List[(K, V)] = {
-    require(validShift(s) && 0L <= i && i < 16L)
-    decreases(s + 4L, BigInt(16) - BigInt(i))
-    if (i == 15L) bindingsAt(NTrie.child(n, 15L), acc, s - 4L)
+    require(validShift(s) && 0L <= i && i < 32L)
+    decreases(s + 5L, BigInt(32) - BigInt(i))
+    if (i == 31L) bindingsChild(n, 31L, acc, s)
     else {
       val rest = bindingsFrom(n, i + 1L, acc, s)
-      ghostExpr(lemmaFlatConcat(NTrie.toList(NTrie.child(n, i), s - 4L), NTrie.restFrom(n, i + 1L, s), acc))
-      bindingsAt(NTrie.child(n, i), rest, s - 4L)
+      ghostExpr(lemmaFlatConcat(NTrie.toList(NTrie.child(n, i), s - 5L), NTrie.restFrom(n, i + 1L, s), acc))
+      bindingsChild(n, i, rest, s)
     }
   }.ensuring(res => res == flat(NTrie.restFrom(n, i, s), acc))
 
@@ -342,7 +355,7 @@ object HashMap {
   /** The number of bindings in the buckets of `t`. */
   def sizeAt[K, V](t: NTrie[List[(K, V)]], s: Long): BigInt = {
     require(validPos(s))
-    decreases(s + 4L, BigInt(17))
+    decreases(s + 5L, BigInt(34))
     t match {
       case NEmpty() => BigInt(0)
       case NLeaf(_, b) => b.size
@@ -350,13 +363,21 @@ object HashMap {
     }
   }.ensuring(res => res == bucketsSize(NTrie.toList(t, s)))
 
+  def sizeChild[K, V](n: NNode[List[(K, V)]], i: Long, s: Long): BigInt = {
+    require(validShift(s) && 0L <= i && i < 32L)
+    decreases(s + 5L, BigInt(0))
+    if (ChampNode.hasData(n, i)) BigInt(1)
+    else if (ChampNode.hasSub(n, i)) sizeAt(ChampNode.subNode(n, i), s - 5L)
+    else BigInt(0)
+  }.ensuring(res => res == bucketsSize(NTrie.toList(NTrie.child(n, i), s - 5L)))
+
   def sizeFrom[K, V](n: NNode[List[(K, V)]], i: Long, s: Long): BigInt = {
-    require(validShift(s) && 0L <= i && i < 16L)
-    decreases(s + 4L, BigInt(16) - BigInt(i))
-    if (i == 15L) sizeAt(NTrie.child(n, 15L), s - 4L)
+    require(validShift(s) && 0L <= i && i < 32L)
+    decreases(s + 5L, BigInt(32) - BigInt(i))
+    if (i == 31L) sizeChild(n, 31L, s)
     else {
-      ghostExpr(lemmaBucketsSizeConcat(NTrie.toList(NTrie.child(n, i), s - 4L), NTrie.restFrom(n, i + 1L, s)))
-      sizeAt(NTrie.child(n, i), s - 4L) + sizeFrom(n, i + 1L, s)
+      ghostExpr(lemmaBucketsSizeConcat(NTrie.toList(NTrie.child(n, i), s - 5L), NTrie.restFrom(n, i + 1L, s)))
+      sizeChild(n, i, s) + sizeFrom(n, i + 1L, s)
     }
   }.ensuring(res => res == bucketsSize(NTrie.restFrom(n, i, s)))
 
@@ -531,36 +552,19 @@ object HashMap {
     case None() => None[V]()
   }
 
-  /** `NTrie.getAt` followed by `bucketGet`, in one walk that builds no intermediate `Option`. */
-  def lookupAt[K, V](t: NTrie[List[(K, V)]], k: Long, key: K, @ghost pre: Long, s: Long): Option[V] = {
-    require(validPos(s) && NibbleBits.aligned(pre, s) && NTrie.valid(t, pre, s) && NibbleBits.inPos(k, pre, s))
-    decreases(s + 4L)
-    t match {
-      case NEmpty() => None[V]()
-      case NLeaf(k2, b) => if (k == k2) bucketGet(b, key) else None[V]()
-      case n: NNode[List[(K, V)]] =>
-        val i = NibbleBits.idx(k, s)
-        ghostExpr({
-          NibbleBits.lemmaToChild(k, pre, s)
-          NTrie.lemmaValidChild(n, pre, s, i)
-        })
-        lookupAt(NTrie.child(n, i), k, key, NibbleBits.childPre(pre, i, s), s - 4L)
-    }
-  }.ensuring(res => res == optBucketGet(NTrie.getAt(t, k, pre, s), key))
-
   @ghost
   def lemmaLookup[K, V](root: NTrie[List[(K, V)]], k: Long, key: K): Unit = {
-    require(NTrie.validRoot(root) && (NTrie.get(root, k) match {
+    require(NTrie.validRoot(root) && validKey(k) && (NTrie.get(root, k) match {
       case Some(b) => noDuplicateKeys(b)
       case None() => true
     }))
-    NibbleBits.lemmaRoot(k)
+    ChampBits.lemmaRoot(k)
     NTrie.get(root, k) match {
       case Some(b) => lemmaBucketGet(b, key)
       case None() => ()
     }
-  }.ensuring(_ => NibbleBits.validPos(60L) && NibbleBits.aligned(0L, 60L) && NibbleBits.inPos(k, 0L, 60L) &&
-    lookupAt(root, k, key, 0L, 60L) == (NTrie.get(root, k) match {
+  }.ensuring(_ => validPos(30L) && ChampBits.aligned(0L, 30L) && ChampBits.inPos(k, 0L, 30L) &&
+    ChampOps.lookupAt(root, k, key, 0L, 30L) == (NTrie.get(root, k) match {
       case Some(b) => getPair(b, key) match {
         case Some(p) => Some(p._2)
         case None() => None[V]()
