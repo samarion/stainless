@@ -12,9 +12,11 @@ import inox.collections.*
  *  opaque Inox sorts (flagged [[IsQuotient]]), whose equality is the `eqv` method of the class.
  *
  *  The sort `R` of a quotient class, which the previous phases built, keeps the representations of its values.
- *  This phase adds the sort `Q` of the quotient, with a single constructor `abs(rep: R)`: Inox makes `abs` map
- *  equivalent representations to the same value, and `rep` pick a representation of each value (see
- *  [[inox.ast.Definitions.IsQuotient]]).
+ *  This phase adds the sort `Q` of the quotient, with a single constructor `abs(rep: R)`, and its equivalence,
+ *  the `eqv` of the representations of two values: Inox makes `abs` map equivalent representations to the same
+ *  value, and `rep` pick a representation of each value (see [[inox.ast.Definitions.IsQuotient]]). The laws of
+ *  `eqv` and of the members of the class are proven on `R`, whose equality is structural, which is why the
+ *  class's own sort isn't the quotient.
  *
  *  The functions flagged [[QuotientMember]] by [[methods.QuotientLaws]], and the functions derived from them, are
  *  inside the boundary of the quotient: there, the class is still `R`. Everywhere else, it becomes `Q`. The
@@ -53,7 +55,7 @@ class QuotientEncoding(override val s: Trees)(override val t: s.type)(using over
 
     given printerOptions: PrinterOptions = PrinterOptions.fromSymbols(symbols, context)
 
-    private case class Quotient(sort: ADTSort, eqv: Identifier, q: ADTSort, abs: Identifier, rep: Identifier)
+    private case class Quotient(sort: ADTSort, eqv: Identifier, q: ADTSort, abs: Identifier, rep: Identifier, qeqv: FunDef)
 
     private val quotients: Map[Identifier, Quotient] = roots.map { case (sort, eqv) =>
       val tparams = sort.tparams.map(tpd => TypeParameterDef(tpd.tp.freshen).copiedFrom(tpd))
@@ -61,9 +63,17 @@ class QuotientEncoding(override val s: Trees)(override val t: s.type)(using over
       val abs = FreshIdentifier("abs")
       val rep = FreshIdentifier("rep")
       val field = ValDef(rep, ADTType(sort.id, tparams.map(_.tp)).copiedFrom(sort)).copiedFrom(sort)
-      val q = new ADTSort(qid, tparams, Seq(new ADTConstructor(abs, qid, Seq(field)).copiedFrom(sort)), Seq(IsQuotient(eqv)))
+      // Inox's equivalence is of two values of the quotient: the `eqv` of their representations
+      val qeqvId = FreshIdentifier(eqv.name)
+      val q = new ADTSort(qid, tparams, Seq(new ADTConstructor(abs, qid, Seq(field)).copiedFrom(sort)), Seq(IsQuotient(qeqvId)))
         .copiedFrom(sort)
-      sort.id -> Quotient(sort, eqv, q, abs, rep)
+      val ftparams = sort.tparams.map(tpd => TypeParameterDef(tpd.tp.freshen).copiedFrom(tpd))
+      val qtpe = ADTType(qid, ftparams.map(_.tp)).copiedFrom(sort)
+      val params = Seq("x", "y").map(n => ValDef(FreshIdentifier(n), qtpe).copiedFrom(sort))
+      val qeqv = new FunDef(qeqvId, ftparams, params, BooleanType().copiedFrom(sort),
+        FunctionInvocation(eqv, ftparams.map(_.tp), params.map(vd => ADTSelector(vd.toVariable, rep).copiedFrom(sort))).copiedFrom(sort),
+        Seq(Synthetic, Derived(Some(eqv)))).copiedFrom(sort)
+      sort.id -> Quotient(sort, eqv, q, abs, rep, qeqv)
     }.toOrderedMap
 
     private val errors = mutable.LinkedHashSet.empty[(inox.utils.Position, String)]
@@ -213,7 +223,7 @@ class QuotientEncoding(override val s: Trees)(override val t: s.type)(using over
     lazy val result: s.Symbols =
       val functions = symbols.functions.values.toSeq.map { fd =>
         new Translator(viewOf(fd.id)).transform(fd)
-      }
+      } ++ quotients.values.map(_.qeqv)
       val sorts = symbols.sorts.values.toSeq.map { sort =>
         val translated = new Translator(sortView(sort.id)).transform(sort)
         translated.copy(flags = translated.flags.filterNot { case QuotientClass(_) => true; case _ => false })

@@ -2239,8 +2239,8 @@ trait CodeGeneration { self: CompilationUnit =>
       pech.freeze
     }
 
-    // The value of a quotient (see `inox.ast.Definitions.IsQuotient`) is equal to the values whose representation is
-    // equivalent to its own by `eqv`, and they all have the same hash
+    // The value of a quotient (see `inox.ast.Definitions.IsQuotient`) is equal to the values that are
+    // equivalent to it by `eqv`, and they all have the same hash
     val quotientEqv = cons.getSort.flags.collectFirst { case IsQuotient(eqv) => getFunction(eqv) }
 
     // definition of the equals of a quotient
@@ -2253,15 +2253,14 @@ trait CodeGeneration { self: CompilationUnit =>
 
       val ech = emh.codeHandler
       val notEq = ech.getFreshLabel("noteq")
-      val rep = cons.fields.head
-      val repJvm = typeToJVM(rep.getType)
+      val sName = defSortToJVMName(cons.getSort)
       val (fcn, fmn, fms) = getFunDefInfo(eqv)
 
-      ech << ALoad(1) << InstanceOf(cName) << IfEq(notEq)
+      ech << ALoad(1) << InstanceOf(sName) << IfEq(notEq)
       ech << ALoad(0) << GetField(cName, monitorID.name, s"L$MonitorClass;")
       if (eqv.tparams.nonEmpty) ech << ALoad(0) << GetField(cName, tpsID.name, "[I")
-      ech << ALoad(0) << GetField(cName, rep.id.name, repJvm)
-      ech << ALoad(1) << CheckCast(cName) << GetField(cName, rep.id.name, repJvm)
+      ech << ALoad(0)
+      ech << ALoad(1) << CheckCast(sName)
       ech << InvokeStatic(fcn, fmn, fms) << IRETURN
       ech << Label(notEq) << Ldc(0) << IRETURN
       ech.freeze
