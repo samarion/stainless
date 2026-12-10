@@ -2259,8 +2259,12 @@ trait CodeGeneration { self: CompilationUnit =>
       ech << ALoad(1) << InstanceOf(sName) << IfEq(notEq)
       ech << ALoad(0) << GetField(cName, monitorID.name, s"L$MonitorClass;")
       if (eqv.tparams.nonEmpty) ech << ALoad(0) << GetField(cName, tpsID.name, "[I")
+      // the equivalence is of the representations of the two values
+      val rep = cons.fields.head
       ech << ALoad(0)
-      ech << ALoad(1) << CheckCast(sName)
+      instrumentedGetField(ech, tcons, rep.id)(using newLocs)
+      ech << ALoad(1) << CheckCast(cName)
+      instrumentedGetField(ech, tcons, rep.id)(using newLocs)
       ech << InvokeStatic(fcn, fmn, fms) << IRETURN
       ech << Label(notEq) << Ldc(0) << IRETURN
       ech.freeze
