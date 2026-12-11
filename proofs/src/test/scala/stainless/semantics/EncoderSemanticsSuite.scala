@@ -278,8 +278,6 @@ class EncoderSemanticsSuite extends AnyFunSuite with InputUtils {
     def invariant_holds(P: S.Program, f: inox.Identifier, args: S.List[S.Type], tenv: S.List[S.TypeBinding], v: S.Value): Boolean =
       truth(call(P, EncoderSemanticsSuite.this.fuel, f, args, tenv, S.Cons(v, S.Nil())))
     def function_has_type(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type], to: S.Type): Boolean = throw Unsupported()
-    def has_shape(P: S.Program, env: S.Env, v: S.Value, t: S.Type): Boolean = throw Unsupported()
-    def function_has_shape(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type], to: S.Type): Boolean = throw Unsupported()
     def pi_has_type(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param], to: S.Type): Boolean = throw Unsupported()
     def function_terminates(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type]): Boolean = throw Unsupported()
     def has_shape(P: S.Program, env: S.Env, v: S.Value, t: S.Type): Boolean = throw Unsupported()
