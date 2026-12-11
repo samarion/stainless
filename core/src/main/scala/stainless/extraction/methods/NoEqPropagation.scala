@@ -19,11 +19,13 @@ import scala.collection.mutable
  *    - one of its fields reaches a `@noeq` type ([[NoEqTypes.reach]]): `Any`, a float type, an array, a `@noeq`
  *      type parameter (of the class itself, as in `Cell[@noeq T](var v: T)`) or type member, or a `@noeq`
  *      class, as comparing two values compares their fields;
- *    - one of its descendants is `@noeq`, as its values may be instances of that descendant.
+ *    - one of its parents is `@noeq`: `@noeq` is inherited, so that a hierarchy is `@noeq` from the class that
+ *      declares it down.
  *
- *  The last two rules are applied until no more class becomes `@noeq`. A descendant of a `@noeq` class does not
- *  become `@noeq` itself: an equality type is a subtype of a `@noeq` type. Heap references of the full imperative
- *  mode never become `@noeq`, as they are compared by identity.
+ *  The last two rules are applied until no more class becomes `@noeq`. `@noeq` does not travel up the hierarchy:
+ *  the values of a class may be instances of its descendants, so a `@noeq` class whose parent is not `@noeq` is
+ *  rejected by [[EqualityCheck]], and the parent must be annotated. Heap references of the full imperative mode
+ *  never become `@noeq`, as they are compared by identity.
  *
  *  The classes of a quotient hierarchy (a class extending `stainless.lang.Quotient` and its descendants) never
  *  become `@noeq` either, unless annotated so: `==` on them calls `eqv`, which the quotient encoding turns into the
@@ -73,8 +75,8 @@ class NoEqPropagation(override val s: Trees)(override val t: s.type)(using overr
         changed = false
         propagating.filterNot(cd => noEq(cd.id)).foreach { cd =>
           val byField = cd.fields.exists(vd => fieldReason(cd, vd, classReason).isDefined)
-          val byDescendant = cd.descendants.exists(d => noEq(d.id))
-          if byField || byDescendant then
+          val byParent = cd.parents.exists(ct => noEq(ct.id))
+          if byField || byParent then
             noEq += cd.id
             changed = true
         }

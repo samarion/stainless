@@ -28,6 +28,7 @@ import inox.collections.*
   val phases: Seq[(String, String)] = Seq(
     "UserFiltering"             -> "Remove all the library functions not used by the user",
     "Preprocessing"             -> "A preprocessing phase before the pipeline",
+    "GencVisibleDefinitions"    -> "Remove the @gencVisible definitions that only GenC sees",
     "ConcreteParents"           -> "Make extended concrete classes abstract",
     "Mixins"                    -> "Resolve mixin composition and super calls within traits",
     "SelfTypes"                 -> "Cast this to the self type of its class",
@@ -42,7 +43,7 @@ import inox.collections.*
     "NoEqPropagation"           -> "Annotate @noeq the classes that hold or may be values of a @noeq type",
     "EqualityCheck"             -> "Reject equalities on values that may be of type Any or of a @noeq type, such as Array, Float and Double",
     "QuotientLaws"              -> "Mark the members of quotient classes and generate the laws of their equivalence",
-    "ObservationallyPureCalls"  -> "Replace calls to observationally pure methods by their pure reference function",
+    "ObservationallyEquivalentCalls" -> "Replace calls to observationally equivalent methods by their reference function",
     "Laws"                      -> "Rewrite laws as abstract functions with contracts",
     "SuperInvariants"           -> "Ensure super class invariant cannot be weakened in subclasses",
     "SuperCalls"                -> "Resolve super-function calls",
@@ -54,7 +55,7 @@ import inox.collections.*
     "MethodsLowering"           -> "Lowering phase at the end of methods phases",
     "ExceptionLifting"          -> "Lift exceptions into result values of the functions with a `throwing` clause",
     "FieldAccessors"            -> "Inline field accessors of concrete classes",
-    "SameAsLowering"            -> "Lower `sameAs` postconditions of observationally pure functions to equalities",
+    "SameAsLowering"            -> "Lower `sameAs` postconditions of observationally equivalent functions to equalities",
     "EffectElaboration"         -> "Transform all side-effectful operations into mutable map updates",
     "EffectsCheck"              -> "Check that effects only occur where allowed: purity, specifications, refinements and type parameters",
     "FunctionRewrite"           -> "Rewrite function/lambda signatures and call-sites to make aliasing effects explicit",
@@ -153,6 +154,8 @@ import inox.collections.*
     extends Exception(msg)
 
   def pipeline(using inox.Context): StainlessPipeline = {
+    // Verification ignores the @gencVisible definitions, which are only visible to GenC
+    utils.NamedPipeline("GencVisibleDefinitions", xlang.GencVisibleDefinitions(xlang.trees, forGenC = false)) `andThen`
     xlang.extractor        `andThen`
     innerclasses.extractor `andThen`
     methods.extractor      `andThen`

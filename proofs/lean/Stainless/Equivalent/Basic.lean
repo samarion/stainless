@@ -67,6 +67,15 @@ theorem bind_pairs_append (ps qs : List Param) (pre rho : List IdPair) :
     | nil => simp [bind_pairs]
     | cons q qs => cases q; simp [bind_pairs, ih]
 
+theorem bind_pairs_seq_append (ps qs : List Param) (pre rho : List IdPair) :
+    bind_pairs_seq ps qs (pre ++ rho) = bind_pairs_seq ps qs pre ++ rho := by
+  induction ps generalizing qs pre with
+  | nil => simp [bind_pairs_seq]
+  | cons p ps ih =>
+    cases p; cases qs with
+    | nil => simp [bind_pairs_seq]
+    | cons q qs => cases q; simp only [bind_pairs_seq]; exact ih qs (_ :: pre)
+
 /-! ## An expression matches itself -/
 
 /-- Pairs of a variable with itself. -/
@@ -87,6 +96,11 @@ theorem Diag.bind {rho : List IdPair} (h : Diag rho) :
     ∀ ps : List Param, Diag (bind_pairs ps ps rho)
   | [] => by simpa [bind_pairs] using h
   | .Param x _ :: ps => by simp only [bind_pairs]; exact Diag.cons x (Diag.bind h ps)
+
+theorem Diag.seq : ∀ (ps : List Param) {rho : List IdPair}, Diag rho →
+    Diag (bind_pairs_seq ps ps rho)
+  | [], _, h => by simpa [bind_pairs_seq] using h
+  | .Param x _ :: ps, _, h => by simp only [bind_pairs_seq]; exact Diag.seq ps (Diag.cons x h)
 
 theorem Diag.binder {rho : List IdPair} (h : Diag rho) (b : Option Id) :
     Diag (pair_binder b b rho) := by
@@ -256,6 +270,7 @@ macro "refl_auto" : tactic => `(tactic| repeat' (first
   | exact ih.1 _ (by omega) _ (Diag.cons _ hd)
   | exact ih.1 _ (by omega) _ (Diag.bind hd _)
   | exact ih.2.1 _ (by omega) _ (Diag.bind hd _)
+  | exact ih.2.1 _ (by omega) _ (Diag.seq _ hd)
   | exact refl_exprs _ _ hd fun a ha => ih.1 a (by have := List.sizeOf_lt_of_mem ha; omega)
   | exact refl_types _ _ hd fun a ha => ih.2.1 a (by have := List.sizeOf_lt_of_mem ha; omega)
   | exact refl_params _ _ hd fun x t ha => ih.2.1 t (by have := param_size ha; omega)
@@ -489,6 +504,7 @@ macro "restr_auto" : tactic => `(tactic| repeat' (first
   | exact ih.1 _ (by omega) (_ :: _) _
   | (rw [bind_pairs_append]; exact ih.1 _ (by omega) _ _)
   | (rw [bind_pairs_append]; exact ih.2.1 _ (by omega) _ _)
+  | (rw [bind_pairs_seq_append]; exact ih.2.1 _ (by omega) _ _)
   | exact restr_exprs _ _ _ fun a ha => ih.1 a (by have := List.sizeOf_lt_of_mem ha; omega)
   | exact restr_types _ _ _ fun a ha => ih.2.1 a (by have := List.sizeOf_lt_of_mem ha; omega)
   | exact restr_params _ _ _ fun x t ha => ih.2.1 t (by have := param_size ha; omega)
@@ -1254,42 +1270,42 @@ theorem bag_with_ev {s s' : Value} {xs ys : List BagEntry} (h : EV s s') (hx : E
   case array => intros; exact ev_array ‹_›
 
 section
-variable {O : Oracle} {P : Program} (hR : O.Respects)
+variable {O : Oracle} {P : Program} {fuel : Int} (hR : O.Respects)
 include hR
 
 theorem value_eq_eq {a a' b b' : Value} (ha : EV a a') (hb : EV b b') :
-    O.value_eq P a b = O.value_eq P a' b' := by
-  have := hR.value_eq P a b a' b'
+    O.value_eq P fuel a b = O.value_eq P fuel a' b' := by
+  have := hR.value_eq P fuel a b a' b'
   simpa [respects_value_eq, show equiv_value a a' = true from ha,
     show equiv_value b b' = true from hb] using this
 
 theorem set_contains_eq {xs ys : List Value} {v w : Value} (hx : EVs xs ys) (hv : EV v w) :
-    O.set_contains P xs v = O.set_contains P ys w := by
-  have := hR.set_contains P xs v ys w
+    O.set_contains P fuel xs v = O.set_contains P fuel ys w := by
+  have := hR.set_contains P fuel xs v ys w
   simpa [respects_set_contains, show equiv_values xs ys = true from hx,
     show equiv_value v w = true from hv] using this
 
 theorem subset_eq {xs ys xs' ys' : List Value} (hx : EVs xs xs') (hy : EVs ys ys') :
-    O.subset P xs ys = O.subset P xs' ys' := by
-  have := hR.subset P xs ys xs' ys'
+    O.subset P fuel xs ys = O.subset P fuel xs' ys' := by
+  have := hR.subset P fuel xs ys xs' ys'
   simpa [respects_subset, show equiv_values xs xs' = true from hx,
     show equiv_values ys ys' = true from hy] using this
 
 theorem bag_get_eq {xs ys : List BagEntry} {v w : Value} (hx : EB xs ys) (hv : EV v w) :
-    O.bag_get P xs v = O.bag_get P ys w := by
-  have := hR.bag_get P xs v ys w
+    O.bag_get P fuel xs v = O.bag_get P fuel ys w := by
+  have := hR.bag_get P fuel xs v ys w
   simpa [respects_bag_get, show equiv_bag xs ys = true from hx,
     show equiv_value v w = true from hv] using this
 
 theorem map_get_rr {xs ys : List MapEntry} {k l d e : Value} (hx : EM xs ys) (hk : EV k l)
-    (hd : EV d e) : RR EV (O.map_get P xs k d) (O.map_get P ys l e) := by
-  have := hR.map_get P xs k d ys l e
+    (hd : EV d e) : RR EV (O.map_get P fuel xs k d) (O.map_get P fuel ys l e) := by
+  have := hR.map_get P fuel xs k d ys l e
   rw [← eqr_iff]
   simpa [respects_map_get, show equiv_map xs ys = true from hx,
     show equiv_value k l = true from hk, show equiv_value d e = true from hd] using this
 
 theorem set_insert_rr {xs ys : List Value} {v w : Value} (hx : EVs xs ys) (hv : EV v w) :
-    RR EVs (set_insert O P xs v) (set_insert O P ys w) := by
+    RR EVs (set_insert O P fuel xs v) (set_insert O P fuel ys w) := by
   unfold set_insert
   rw [set_contains_eq hR hx hv]
   split
@@ -1300,7 +1316,7 @@ theorem set_insert_rr {xs ys : List Value} {v w : Value} (hx : EVs xs ys) (hv : 
   · exact trivial
 
 theorem set_insert_all_rr : ∀ (vs ws xs ys : List Value), EVs xs ys → EVs vs ws →
-    RR EVs (set_insert_all O P xs vs) (set_insert_all O P ys ws)
+    RR EVs (set_insert_all O P fuel xs vs) (set_insert_all O P fuel ys ws)
   | [], [], _, _, hx, _ => by simpa [set_insert_all, RR] using hx
   | [], _ :: _, _, _, _, h => by simp [EVs] at h
   | _ :: _, [], _, _, _, h => by simp [EVs] at h
@@ -1312,7 +1328,7 @@ theorem set_insert_all_rr : ∀ (vs ws xs ys : List Value), EVs xs ys → EVs vs
 
 theorem set_filter_rr (keep : Bool) {ys ys' : List Value} (hy : EVs ys ys') :
     ∀ (xs xs' : List Value), EVs xs xs' →
-      RR EVs (set_filter O P xs ys keep) (set_filter O P xs' ys' keep)
+      RR EVs (set_filter O P fuel xs ys keep) (set_filter O P fuel xs' ys' keep)
   | [], [], _ => by simp [set_filter, RR, EVs]
   | [], _ :: _, h => by simp [EVs] at h
   | _ :: _, [], h => by simp [EVs] at h
@@ -1329,7 +1345,7 @@ theorem set_filter_rr (keep : Bool) {ys ys' : List Value} (hy : EVs ys ys') :
     · exact trivial
 
 theorem bag_remove_rr {v w : Value} (hv : EV v w) : ∀ (xs ys : List BagEntry), EB xs ys →
-    RR EB (bag_remove O P xs v) (bag_remove O P ys w)
+    RR EB (bag_remove O P fuel xs v) (bag_remove O P fuel ys w)
   | [], [], _ => by simp [bag_remove, RR, EB]
   | [], _ :: _, h => by simp [EB] at h
   | _ :: _, [], h => by simp [EB] at h
@@ -1347,7 +1363,7 @@ theorem bag_remove_rr {v w : Value} (hv : EV v w) : ∀ (xs ys : List BagEntry),
     · exact trivial
 
 theorem bag_set_rr (n : Int) {xs ys : List BagEntry} {v w : Value} (hx : EB xs ys)
-    (hv : EV v w) : RR EB (bag_set O P xs v n) (bag_set O P ys w n) := by
+    (hv : EV v w) : RR EB (bag_set O P fuel xs v n) (bag_set O P fuel ys w n) := by
   unfold bag_set
   rr_step (bag_remove_rr hR hv xs ys hx) with zs hz
   split
@@ -1356,7 +1372,7 @@ theorem bag_set_rr (n : Int) {xs ys : List BagEntry} {v w : Value} (hx : EB xs y
 
 theorem bag_merge_rr (op : BagOp) {ys ys' : List BagEntry} (hy : EB ys ys') :
     ∀ (xs xs' acc acc' : List BagEntry), EB acc acc' → EB xs xs' →
-      RR EB (bag_merge O P op acc xs ys) (bag_merge O P op acc' xs' ys')
+      RR EB (bag_merge O P fuel op acc xs ys) (bag_merge O P fuel op acc' xs' ys')
   | [], [], _, _, ha, _ => by simpa [bag_merge, RR] using ha
   | [], _ :: _, _, _, _, h => by simp [EB] at h
   | _ :: _, [], _, _, _, h => by simp [EB] at h
@@ -1372,7 +1388,7 @@ theorem bag_merge_rr (op : BagOp) {ys ys' : List BagEntry} (hy : EB ys ys') :
     · exact trivial
 
 theorem bag_add_all_rr : ∀ (xs xs' acc acc' : List BagEntry), EB acc acc' → EB xs xs' →
-    RR EB (bag_add_all O P acc xs) (bag_add_all O P acc' xs')
+    RR EB (bag_add_all O P fuel acc xs) (bag_add_all O P fuel acc' xs')
   | [], [], _, _, ha, _ => by simpa [bag_add_all, RR] using ha
   | [], _ :: _, _, _, _, h => by simp [EB] at h
   | _ :: _, [], _, _, _, h => by simp [EB] at h
@@ -1388,7 +1404,7 @@ theorem bag_add_all_rr : ∀ (xs xs' acc acc' : List BagEntry), EB acc acc' → 
     · exact trivial
 
 theorem map_remove_rr {k l : Value} (hk : EV k l) : ∀ (xs ys : List MapEntry), EM xs ys →
-    RR EM (map_remove O P xs k) (map_remove O P ys l)
+    RR EM (map_remove O P fuel xs k) (map_remove O P fuel ys l)
   | [], [], _ => by simp [map_remove, RR, EM]
   | [], _ :: _, h => by simp [EM] at h
   | _ :: _, [], h => by simp [EM] at h
@@ -1406,14 +1422,14 @@ theorem map_remove_rr {k l : Value} (hk : EV k l) : ∀ (xs ys : List MapEntry),
     · exact trivial
 
 theorem map_put_rr {xs ys : List MapEntry} {k l v w : Value} (hx : EM xs ys) (hk : EV k l)
-    (hv : EV v w) : RR EM (map_put O P xs k v) (map_put O P ys l w) := by
+    (hv : EV v w) : RR EM (map_put O P fuel xs k v) (map_put O P fuel ys l w) := by
   unfold map_put
   rr_step (map_remove_rr hR hk xs ys hx) with zs hz
   simp [RR, EM, show equiv_value k l = true from hk, show equiv_value v w = true from hv,
     show equiv_map _ zs = true from hz]
 
 theorem map_without_rr {ks ks' : List Value} (hk : EVs ks ks') : ∀ (xs ys : List MapEntry),
-    EM xs ys → RR EM (map_without O P xs ks) (map_without O P ys ks')
+    EM xs ys → RR EM (map_without O P fuel xs ks) (map_without O P fuel ys ks')
   | [], [], _ => by simp [map_without, RR, EM]
   | [], _ :: _, h => by simp [EM] at h
   | _ :: _, [], h => by simp [EM] at h
@@ -1432,7 +1448,7 @@ theorem map_without_rr {ks ks' : List Value} (hk : EVs ks ks') : ∀ (xs ys : Li
 
 theorem map_take_rr {xs xs' : List MapEntry} {d d' : Value} (hx : EM xs xs') (hd : EV d d') :
     ∀ (ks ks' : List Value) (acc acc' : List MapEntry), EM acc acc' → EVs ks ks' →
-      RR EM (map_take O P acc ks xs d) (map_take O P acc' ks' xs' d')
+      RR EM (map_take O P fuel acc ks xs d) (map_take O P fuel acc' ks' xs' d')
   | [], [], _, _, ha, _ => by simpa [map_take, RR] using ha
   | [], _ :: _, _, _, _, h => by simp [EVs] at h
   | _ :: _, [], _, _, _, h => by simp [EVs] at h
