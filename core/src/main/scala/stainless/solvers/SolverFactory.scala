@@ -27,7 +27,13 @@ object SolverFactory {
         if (ctx.options.findOption(optStringsBMP).isDefined) checkedCtx
         else checkedCtx.withOpts(optStringsBMP(true))
 
-      inox.solvers.SolverFactory.getFromName(name)(p, newCtx, model)(
+      // Every function is congruent (see `extraction.innerfuns.QuotientEncoding`), and the
+      // verification conditions are parts of these functions
+      val congruentCtx: inox.Context =
+        if (newCtx.options.findOption(inox.solvers.unrolling.optCongruentQueries).isDefined) newCtx
+        else newCtx.withOpts(inox.solvers.unrolling.optCongruentQueries(true))
+
+      inox.solvers.SolverFactory.getFromName(name)(p, congruentCtx, model)(
         enc `andThen` InoxEncoder(enc.targetProgram, ctx)
       )
     } else {
