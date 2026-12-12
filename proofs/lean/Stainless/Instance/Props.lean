@@ -181,6 +181,46 @@ theorem body_imp {ps qs : List Param} {b c : Expr} {vs : List Value} {k : Env �
   · exact Imp.refl _ _
   · exact Imp.refl _ _
 
+/-- The membership of values in lists that are the same up to type instantiation, where the
+answers to their extensional equalities are ordered. -/
+theorem ext_member_imp {a b : Value}
+    (hq : ∀ x y, EV x y → Imp d (qa (.ext_equal P a x)) (qa' (.ext_equal P b y))) :
+    ∀ {xs ys : List Value}, EVTs xs ys →
+    Imp d (ext_member_with O qa P xs a) (ext_member_with O qa' P ys b)
+  | _, _, .nil => by simp only [ext_member_with]; exact Imp.refl _ _
+  | _, _, .cons h1 h2 => by
+    simp only [ext_member_with]
+    exact Imp.or (hq _ _ (ev_iff.2 h1)) (ext_member_imp hq h2)
+
+/-- The inclusion of lists in lists, both the same up to type instantiation, where the answers to
+the extensional equalities of their elements are ordered. -/
+theorem ext_subset_imp {ys ys' : List Value}
+    (hq : ∀ a b x y, EV a b → EV x y → Imp d (qa (.ext_equal P a x)) (qa' (.ext_equal P b y)))
+    (hys : EVTs ys ys') :
+    ∀ {xs xs' : List Value}, EVTs xs xs' →
+    Imp d (ext_subset_with O qa P xs ys) (ext_subset_with O qa' P xs' ys')
+  | _, _, .nil => by simp only [ext_subset_with]; exact Imp.refl _ _
+  | _, _, .cons h1 h2 => by
+    simp only [ext_subset_with]
+    exact Imp.and (ext_member_imp (fun u v hu => hq _ _ u v (ev_iff.2 h1) hu) hys)
+      (ext_subset_imp hq hys h2)
+
+/-- A value that is the same as a set up to type instantiation is a set of elements that are
+the same up to type instantiation. -/
+theorem ev_set_left {t : Ty} {xs : List Value} {w : Value} (h : EV (.SetV t xs) w) :
+    ∃ u ys, w = .SetV u ys ∧ EVTs xs ys := by
+  cases ev_iff.1 h with
+  | scalar hs => simp [scalar] at hs
+  | set h' _ => exact ⟨_, _, rfl, h'⟩
+
+theorem ev_set_right {u : Ty} {ys : List Value} {v : Value} (h : EV v (.SetV u ys)) :
+    ∃ t xs, v = .SetV t xs ∧ EVTs xs ys := by
+  generalize hw : Value.SetV u ys = w at h
+  cases ev_iff.1 h with
+  | scalar hs => subst hw; simp [scalar] at hs
+  | set h' _ => cases hw; exact ⟨_, _, rfl, h'⟩
+  | _ => cases hw
+
 theorem sim_prop_holds (hO : O.Sound) (hR : RespectsInstances O) {env : Env} {e : Expr}
     {q' : Question} (h : QS (.prop_holds P env e) q') : SimS O polH (.prop_holds P env e) q' := by
   obtain ⟨t1, v1⟩ := env
@@ -236,6 +276,42 @@ theorem sim_prop_holds (hO : O.Sound) (hR : RespectsInstances O) {env : Env} {e 
       exact ⟨fuel, a, b, band_dec'.mpr ⟨⟨ha, hb⟩,
         (Hp H (r := .ext_equal P a b) (r' := .ext_equal P a' b') rfl
           ⟨⟨rfl, hP⟩, haa, hbb⟩).bw hh⟩⟩
+  case extElementOfSet_ h1 h2 =>
+    simp only [Oracle.rhsWith]
+    refine Imp.dec ?_ ?_
+    · rintro rfl ⟨fuel, a, base, xs, hh⟩
+      obtain ⟨hab, hh⟩ := band_dec'.mp hh
+      obtain ⟨a', ha', haa⟩ := (eval_rr hO hR hP fuel h1 hr).ok hab.1
+      obtain ⟨s', hs', hss⟩ := (eval_rr hO hR hP fuel h2 hr).ok hab.2
+      obtain ⟨base', ys, rfl, hxy⟩ := ev_set_left hss
+      exact ⟨fuel, a', base', ys, band_dec'.mpr ⟨⟨ha', hs'⟩,
+        (ext_member_imp (fun x y h => Hp H (r := .ext_equal P a x) (r' := .ext_equal P a' y) rfl ⟨⟨rfl, hP⟩, haa, h⟩) hxy).fw hh⟩⟩
+    · rintro rfl ⟨fuel, a', base', ys, hh⟩
+      obtain ⟨hab, hh⟩ := band_dec'.mp hh
+      obtain ⟨a, ha, haa⟩ := (eval_rr hO hR hP fuel h1 hr).ok' hab.1
+      obtain ⟨s, hs, hss⟩ := (eval_rr hO hR hP fuel h2 hr).ok' hab.2
+      obtain ⟨base, xs, rfl, hxy⟩ := ev_set_right hss
+      exact ⟨fuel, a, base, xs, band_dec'.mpr ⟨⟨ha, hs⟩,
+        (ext_member_imp (fun x y h => Hp H (r := .ext_equal P a x) (r' := .ext_equal P a' y) rfl ⟨⟨rfl, hP⟩, haa, h⟩) hxy).bw hh⟩⟩
+  case extSubsetOf_ h1 h2 =>
+    simp only [Oracle.rhsWith]
+    refine Imp.dec ?_ ?_
+    · rintro rfl ⟨fuel, b1, xs, b2, ys, hh⟩
+      obtain ⟨hab, hh⟩ := band_dec'.mp hh
+      obtain ⟨s1, hs1, hss1⟩ := (eval_rr hO hR hP fuel h1 hr).ok hab.1
+      obtain ⟨b1', xs', rfl, hxx⟩ := ev_set_left hss1
+      obtain ⟨s2, hs2, hss2⟩ := (eval_rr hO hR hP fuel h2 hr).ok hab.2
+      obtain ⟨b2', ys', rfl, hyy⟩ := ev_set_left hss2
+      exact ⟨fuel, b1', xs', b2', ys', band_dec'.mpr ⟨⟨hs1, hs2⟩,
+        (ext_subset_imp (fun a b x y ha h => Hp H (r := .ext_equal P a x) (r' := .ext_equal P b y) rfl ⟨⟨rfl, hP⟩, ha, h⟩) hyy hxx).fw hh⟩⟩
+    · rintro rfl ⟨fuel, b1', xs', b2', ys', hh⟩
+      obtain ⟨hab, hh⟩ := band_dec'.mp hh
+      obtain ⟨s1, hs1, hss1⟩ := (eval_rr hO hR hP fuel h1 hr).ok' hab.1
+      obtain ⟨b1, xs, rfl, hxx⟩ := ev_set_right hss1
+      obtain ⟨s2, hs2, hss2⟩ := (eval_rr hO hR hP fuel h2 hr).ok' hab.2
+      obtain ⟨b2, ys, rfl, hyy⟩ := ev_set_right hss2
+      exact ⟨fuel, b1, xs, b2, ys, band_dec'.mpr ⟨⟨hs1, hs2⟩,
+        (ext_subset_imp (fun a b x y ha h => Hp H (r := .ext_equal P a x) (r' := .ext_equal P b y) rfl ⟨⟨rfl, hP⟩, ha, h⟩) hyy hxx).bw hh⟩⟩
   all_goals exact Imp.of_eq rfl
 
 theorem sim_prop_fails (hO : O.Sound) (hR : RespectsInstances O) {env : Env} {e : Expr}
@@ -298,6 +374,42 @@ theorem sim_prop_fails (hO : O.Sound) (hR : RespectsInstances O) {env : Env} {e 
       cases hq : qa (.ext_equal P a b)
       · rfl
       · rw [hn hq] at hh; cases hh
+  case extElementOfSet_ h1 h2 =>
+    simp only [Oracle.rhsWith]
+    refine Imp.dec ?_ ?_
+    · rintro rfl ⟨fuel, a, base, xs, hh⟩
+      obtain ⟨hab, hh⟩ := band_dec'.mp hh
+      obtain ⟨a', ha', haa⟩ := (eval_rr hO hR hP fuel h1 hr).ok hab.1
+      obtain ⟨s', hs', hss⟩ := (eval_rr hO hR hP fuel h2 hr).ok hab.2
+      obtain ⟨base', ys, rfl, hxy⟩ := ev_set_left hss
+      exact ⟨fuel, a', base', ys, band_dec'.mpr ⟨⟨ha', hs'⟩,
+        (Imp.not (ext_member_imp (fun x y h => Hn H (r := .ext_equal P a x) (r' := .ext_equal P a' y) rfl ⟨⟨rfl, hP⟩, haa, h⟩) hxy)).fw hh⟩⟩
+    · rintro rfl ⟨fuel, a', base', ys, hh⟩
+      obtain ⟨hab, hh⟩ := band_dec'.mp hh
+      obtain ⟨a, ha, haa⟩ := (eval_rr hO hR hP fuel h1 hr).ok' hab.1
+      obtain ⟨s, hs, hss⟩ := (eval_rr hO hR hP fuel h2 hr).ok' hab.2
+      obtain ⟨base, xs, rfl, hxy⟩ := ev_set_right hss
+      exact ⟨fuel, a, base, xs, band_dec'.mpr ⟨⟨ha, hs⟩,
+        (Imp.not (ext_member_imp (fun x y h => Hn H (r := .ext_equal P a x) (r' := .ext_equal P a' y) rfl ⟨⟨rfl, hP⟩, haa, h⟩) hxy)).bw hh⟩⟩
+  case extSubsetOf_ h1 h2 =>
+    simp only [Oracle.rhsWith]
+    refine Imp.dec ?_ ?_
+    · rintro rfl ⟨fuel, b1, xs, b2, ys, hh⟩
+      obtain ⟨hab, hh⟩ := band_dec'.mp hh
+      obtain ⟨s1, hs1, hss1⟩ := (eval_rr hO hR hP fuel h1 hr).ok hab.1
+      obtain ⟨b1', xs', rfl, hxx⟩ := ev_set_left hss1
+      obtain ⟨s2, hs2, hss2⟩ := (eval_rr hO hR hP fuel h2 hr).ok hab.2
+      obtain ⟨b2', ys', rfl, hyy⟩ := ev_set_left hss2
+      exact ⟨fuel, b1', xs', b2', ys', band_dec'.mpr ⟨⟨hs1, hs2⟩,
+        (Imp.not (ext_subset_imp (fun a b x y ha h => Hn H (r := .ext_equal P a x) (r' := .ext_equal P b y) rfl ⟨⟨rfl, hP⟩, ha, h⟩) hyy hxx)).fw hh⟩⟩
+    · rintro rfl ⟨fuel, b1', xs', b2', ys', hh⟩
+      obtain ⟨hab, hh⟩ := band_dec'.mp hh
+      obtain ⟨s1, hs1, hss1⟩ := (eval_rr hO hR hP fuel h1 hr).ok' hab.1
+      obtain ⟨b1, xs, rfl, hxx⟩ := ev_set_right hss1
+      obtain ⟨s2, hs2, hss2⟩ := (eval_rr hO hR hP fuel h2 hr).ok' hab.2
+      obtain ⟨b2, ys, rfl, hyy⟩ := ev_set_right hss2
+      exact ⟨fuel, b1, xs, b2, ys, band_dec'.mpr ⟨⟨hs1, hs2⟩,
+        (Imp.not (ext_subset_imp (fun a b x y ha h => Hn H (r := .ext_equal P a x) (r' := .ext_equal P b y) rfl ⟨⟨rfl, hP⟩, ha, h⟩) hyy hxx)).bw hh⟩⟩
   all_goals exact Imp.of_eq rfl
 
 end
