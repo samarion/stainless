@@ -31,13 +31,6 @@ open Stainless.Semantics Classical
 section
 variable {O : Oracle} {P : Program}
 
-/-- The values of `t` have no closures, and the oracle's equality decides Lean's equality on
-them, with some fuel. -/
-def EqDecided (O : Oracle) (P : Program) (env : Env) (t : Ty) : Prop :=
-  (∀ v, HasType O P env v t → has_closure v = false) ∧
-  ∀ v w, HasType O P env v t → HasType O P env w t →
-    ∃ n, O.value_eq P n v w = .Ok (decide (v = w))
-
 /-- The oracle's equality is Lean's on the values of `L`, at the fuel `m`. -/
 def EqAt (O : Oracle) (P : Program) (m : Int) (L : List Value) : Prop :=
   ∀ a ∈ L, ∀ b ∈ L, O.value_eq P m a b = .Ok (decide (a = b))
@@ -561,6 +554,27 @@ theorem Typed.extElementOfSet {e s : Expr} :
 theorem Typed.extSubsetOf {a b : Expr} : Typed O P S C Φ Γ (.ExtSubsetOf a b) .PropType :=
   .op (args := []) (As := []) rfl (by simp) fun env _ _ _ _ _ =>
     ⟨_, ⟨0, by rw [eval]⟩, Oracle.DetA.leaf fun _ _ => rfl⟩
+
+
+/-- An input-output example: `(o, 0) passes { case Some(x) => x }`, on `o` of the sort `Opt`
+whose constructor `Some` has an integer field, compares `0` with the field of a `Some` and with
+itself on any other value. -/
+example (hO : O.Sound) (hsome : Ctor P "Some" "Opt" [.Param "v" .IntegerType])
+    (hs : SortDef P "Opt" [] none) :
+    Typed O P S C (fun _ => True) [("o", .ADTType "Opt" [])]
+      (.Passes (.Variable "o") (.IntegerLiteral 0)
+        ([("Some", ["x"], [.IntegerType], .Variable "x")].map ctorCase)) .BooleanType := by
+  refine .passes (.var .head) hs ?_ ?_ .int fun _ _ _ => eqDecided_prim hO .int
+  · simp only [List.mem_singleton, Prod.mk.injEq]
+    rintro c xs As rhs ⟨rfl, rfl, rfl, rfl⟩
+    refine ⟨by simp [(Ground.prim .int).notFree], by simp [(Ground.prim .int).notFree], rfl,
+      fun fs hc _ _ _ vs hv => ?_⟩
+    obtain ⟨-, rfl⟩ := ctor_unique hc hsome
+    exact argsHaveTypes_of_params (fun A hA => by
+      simp only [param_types, List.mem_singleton] at hA; subst hA; exact Prim.int.closed) hv
+  · simp only [List.mem_singleton, Prod.mk.injEq]
+    rintro c xs As rhs ⟨rfl, rfl, rfl, rfl⟩
+    exact .var .head
 
 end
 

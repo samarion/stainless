@@ -18,8 +18,8 @@ expression that the judgment types evaluates, in every environment of the contex
 of the type (`Typed.sound`). The judgment is SystemFR's, on the rules that hold of the
 semantics: variables, literals, `let`, `if`, pairs and their projections, lambdas and their
 applications, calls to the program's functions, the values of data types (constructors,
-constructor tests, and fields selected where the test of their constructor holds, see
-`Typing/Data.lean`), and subsumption, whose side condition is the inclusion of the
+constructor tests, fields selected where the test of their constructor holds, `match` and
+`passes` on their constructors, see `Typing/Data.lean`), and subsumption, whose side condition is the inclusion of the
 types' values. Function types are total, so soundness is stated of programs whose function types
 are (`Total`).
 
@@ -166,6 +166,17 @@ inductive Typed (O : Oracle) (P : Program) (S : Sig) (C : Env → Id → List Va
         Typed O P S C (BindCase Φ O P e c xs) (xs.zip As ++ Γ) rhs T) →
       (∀ c fs, Ctor P c s fs → ∃ xs As rhs, (c, xs, As, rhs) ∈ cs) →
       Typed O P S C Φ Γ (.MatchExpr e (cs.map ctorCase)) T
+  | passes {Φ Γ e out s tparams targs inv T} {cs : List (Id × List Id × List Ty × Expr)} :
+      Typed O P S C Φ Γ e (.ADTType s targs) → SortDef P s tparams inv →
+      (∀ c xs As rhs, (c, xs, As, rhs) ∈ cs → (∀ x ∈ xs, NotFree x T) ∧
+        (∀ A ∈ As, ∀ x ∈ xs, NotFree x A) ∧ xs.length = As.length ∧
+        ∀ fs, Ctor P c s fs → ∀ env, Sat O P Γ env → Φ env → ∀ vs,
+          ParamsHaveTypes O P (.Env (bind_types tparams targs (env_types env)) []) vs fs →
+          ArgsHaveTypes O P env vs As) →
+      (∀ c xs As rhs, (c, xs, As, rhs) ∈ cs →
+        Typed O P S C (BindCase Φ O P e c xs) (xs.zip As ++ Γ) rhs T) →
+      Typed O P S C Φ Γ out T → (∀ env, Sat O P Γ env → Φ env → EqDecided O P env T) →
+      Typed O P S C Φ Γ (.Passes e out (cs.map ctorCase)) .BooleanType
   | plus {Φ Γ a b} : Typed O P S C Φ Γ a .IntegerType → Typed O P S C Φ Γ b .IntegerType →
       Typed O P S C Φ Γ (.Plus a b) .IntegerType
   | minus {Φ Γ a b} : Typed O P S C Φ Γ a .IntegerType → Typed O P S C Φ Γ b .IntegerType →
@@ -329,6 +340,13 @@ theorem Typed.soundIn (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     refine semTyped_match hO hV ihe hs (fun c xs As rhs hm => ?_) ihr
       (fun c xs tys vars tps vs bs h hv hbs =>
         ⟨⟨tys, vars, tps, vs, bs, rfl, h.1, hv, hbs⟩, hI.append h.2 bs⟩) hexh
+    obtain ⟨hx, hxA, hl, hf⟩ := hctor c xs As rhs hm
+    exact ⟨hx, hxA, hl, fun fs hc env hs' h => hf fs hc env hs' h.1⟩
+  | passes _ hs hctor _ _ hE ihe ihr iho =>
+    refine semTyped_passes hO hV ihe hs (fun c xs As rhs hm => ?_) ihr
+      (fun c xs tys vars tps vs bs h hv hbs =>
+        ⟨⟨tys, vars, tps, vs, bs, rfl, h.1, hv, hbs⟩, hI.append h.2 bs⟩) iho
+      (fun env hs' h => hE env hs' h.1)
     obtain ⟨hx, hxA, hl, hf⟩ := hctor c xs As rhs hm
     exact ⟨hx, hxA, hl, fun fs hc env hs' h => hf fs hc env hs' h.1⟩
   | plus _ _ iha ihb => exact semTyped_plus hO iha ihb

@@ -257,6 +257,60 @@ theorem semTyped_match (hO : O.Sound) (hV : RespectsValues O) {Φ : Env → Prop
   obtain ⟨r, hr, hrt⟩ := key cs (fun _ h => h) ⟨xs, As, rhs, hm⟩
   exact reduces_match hO hv hr hrt
 
+
+/-- `passes` under a context, on an input of a sort, by cases of its constructors whose patterns
+bind the fields to variables, as for a `match`, and an output of the type of the right-hand
+sides. The cases needn't be exhaustive, since `passes` compares the output with itself where none
+applies, and the oracle's equality decides Lean's on the values of the output's type. -/
+theorem semTyped_passes (hO : O.Sound) (hV : RespectsValues O) {Φ : Env → Prop}
+    {Ψ : Id → List Id → Env → Prop} {Γ : List (Id × Ty)} {e out : Expr} {s : Id}
+    {tparams : List Id} {targs : List Ty} {inv : Option Id}
+    {cs : List (Id × List Id × List Ty × Expr)} {T : Ty}
+    (he : SemTypedIn O P Φ Γ e (.ADTType s targs)) (hs : SortDef P s tparams inv)
+    (hctor : ∀ c xs As rhs, (c, xs, As, rhs) ∈ cs → (∀ x ∈ xs, NotFree x T) ∧
+      (∀ A ∈ As, ∀ x ∈ xs, NotFree x A) ∧ xs.length = As.length ∧
+        ∀ fs, Ctor P c s fs → ∀ env, Sat O P Γ env → Φ env → ∀ vs,
+          ParamsHaveTypes O P (.Env (bind_types tparams targs (env_types env)) []) vs fs →
+          ArgsHaveTypes O P env vs As)
+    (hrhs : ∀ c xs As rhs, (c, xs, As, rhs) ∈ cs →
+      SemTypedIn O P (Ψ c xs) (xs.zip As ++ Γ) rhs T)
+    (hΨ : ∀ c xs tys vars tps vs bs, Φ (.Env tys vars) →
+      Evals O P (.Env tys vars) e (.ADTV c tps vs) → bind_all xs vs = .Ok bs →
+      Ψ c xs (.Env tys (append_env bs vars)))
+    (ho : SemTypedIn O P Φ Γ out T) (hE : ∀ env, Sat O P Γ env → Φ env → EqDecided O P env T) :
+    SemTypedIn O P Φ Γ (.Passes e out (cs.map ctorCase)) .BooleanType := by
+  intro env hsat hφ
+  obtain ⟨tys, vars⟩ := env
+  obtain ⟨v, hv, ht⟩ := he _ hsat hφ
+  obtain ⟨w, hw, hwt⟩ := ho _ hsat hφ
+  obtain ⟨d, vs, fd, tparams', inv', rfl, hcd, hsd, hps, -⟩ := hasType_adt.mp ht
+  obtain ⟨rfl, -⟩ := sortDef_unique hsd hs
+  have key : ∀ cs' : List (Id × List Id × List Ty × Expr), (∀ k ∈ cs', k ∈ cs) →
+      ∃ r, CasesEval O P (.Env tys vars)
+        (.ADTV d (erase_all (O.resolve_all (env_types (.Env tys vars)) targs)) vs)
+        (cs'.map ctorCase) r (.Ok w) ∧ HasType O P (.Env tys vars) r T := by
+    intro cs'
+    induction cs' with
+    | nil => exact fun _ => ⟨w, casesEval_nil, hwt⟩
+    | cons k rest ih =>
+      obtain ⟨c, xs, As, rhs⟩ := k
+      intro hsub
+      by_cases hc : c = d
+      · subst hc
+        have hmem := hsub _ List.mem_cons_self
+        obtain ⟨hx, hxA, hl, hf⟩ := hctor c xs As rhs hmem
+        have hargs := hf fd hcd _ hsat hφ vs hps
+        obtain ⟨bs, hbs⟩ := bind_all_exists (hl.trans hargs.length_eq.symm)
+        obtain ⟨r, hr, hrt⟩ := hrhs c xs As rhs hmem _ (sat_append_vars hO hV hsat hbs hxA hargs)
+          (hΨ c xs tys vars _ vs bs hφ hv hbs)
+        exact ⟨r, casesEval_hit hO (matches_ctor hO hbs) hr,
+          (hasType_append hO hV fun y _ hm => hx y (bind_all_mem hbs y _ hm)).mp hrt⟩
+      · obtain ⟨r, hr, hrt⟩ := ih fun k hk => hsub k (List.mem_cons_of_mem _ hk)
+        exact ⟨r, casesEval_miss hO (matches_adt_ne hc) hr, hrt⟩
+  obtain ⟨r, hr, hrt⟩ := key cs fun _ h => h
+  obtain ⟨n, hn⟩ := (hE _ hsat hφ).2 w r hwt hrt
+  exact ⟨_, evals_passes hO hv hw hr ⟨n, hn⟩, hasType_bool.mpr ⟨_, rfl⟩⟩
+
 end
 
 end Stainless.Typing
