@@ -354,6 +354,8 @@ class CPrinter(
 
     case Break => c"break"
 
+    case Continue => c"continue"
+
     case Return(Lit(UnitLit)) => c"return"
     case Return(value) => c"return $value"
     case Assert(expr) => c"assert($expr)"
@@ -445,7 +447,7 @@ class CPrinter(
 
 
   /** Hardcoded list of required include files from C standard library **/
-  private lazy val includes_ = OrderedSet("assert.h", "stdbool.h", "stdint.h", "stddef.h", "string.h") map Include.apply
+  private lazy val includes_ = OrderedSet.from(CPrinter.requiredIncludes) map Include.apply
 
   private def buildIncludes(includes: Set[Include]): Seq[String] =
     (includes_ ++ includes).toSeq.sortBy(_.file).map(i => s"#include <${i.file}>") ++
@@ -502,6 +504,11 @@ class CPrinter(
 }
 
 object CPrinter {
+
+  /** The headers of the C standard library that every generated file includes. The generated C file also
+    * includes `limits.h`.
+    */
+  val requiredIncludes: Seq[String] = Seq("assert.h", "stdbool.h", "stdint.h", "stddef.h", "string.h")
 
   /** The signature of a manually defined function (`@cCode.function`): its `code` up to the last token
     * before the `{` that opens its body.
