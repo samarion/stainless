@@ -9,7 +9,8 @@ do on the scrutinee's value (`evals_match`). The cases are tried in order: one w
 matches and whose guard holds returns what its right-hand side does where the pattern's
 variables are bound (`casesEval_hit`, `casesEval_hit_guard`), and one whose pattern doesn't
 match, or whose guard is false, leaves the value to the next cases (`casesEval_miss`,
-`casesEval_guard_false`).
+`casesEval_guard_false`). Where none applies, a `match` is stuck and `passes` gives its expected
+output (`casesEval_nil`), which it then compares with the output (`evals_passes`).
 
 The patterns of algebraic data types and tuples: a wildcard matches every value, a constructor
 pattern matches the values of its constructor whose fields match its sub-patterns, and no value
@@ -34,9 +35,17 @@ def MatchesAll (env : Env) (vs : List Value) (ps : List Pattern) (m : Option (Li
     Prop :=
   ∃ fuel, match_patterns O P fuel env vs ps = .Ok m
 
-/-- The cases return `r` on the value `v`. -/
-def CasesEval (env : Env) (v : Value) (cases : List MatchCase) (r : Value) : Prop :=
-  ∃ fuel, eval_cases O P fuel env v cases .Stuck = .Ok r
+/-- The cases return `r` on the value `v`, where `none` is what no case applying gives: stuck
+for a `match`, and the expected output for `passes`. -/
+def CasesEval (env : Env) (v : Value) (cases : List MatchCase) (r : Value)
+    (none : Result Value := .Stuck) : Prop :=
+  ∃ fuel, eval_cases O P fuel env v cases none = .Ok r
+
+open Classical in
+/-- The oracle's equality decides Lean's equality on the values of `t`, with some fuel. -/
+def EqDecided (env : Env) (t : Ty) : Prop :=
+  ∀ v w, HasType O P env v t → HasType O P env w t →
+    ∃ n, O.value_eq P n v w = .Ok (decide (v = w))
 
 end
 
@@ -57,8 +66,8 @@ theorem patterns_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {vs
     (by omega) env vs).ok h
 
 theorem cases_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {v : Value}
-    {cs : List MatchCase} {r : Value} (h : eval_cases O P n env v cs .Stuck = .Ok r) :
-    eval_cases O P m env v cs .Stuck = .Ok r :=
+    {cs : List MatchCase} {r : Value} {none : Result Value}
+    (h : eval_cases O P n env v cs none = .Ok r) : eval_cases O P m env v cs none = .Ok r :=
   (le_cases (sizeOf cs + 1) (fun e _ env => eval_mono_all hO hnm e env) (call_mono_all hO hnm)
     (value_eq_mono_all hO hnm) (Le.refl _) cs (by omega) env v).ok h
 
@@ -127,8 +136,8 @@ the pattern's variables are bound. -/
 theorem casesEval_hit (hO : O.Sound) {tys : List TypeBinding} {vars : List Binding} {v : Value}
     {pat : Pattern} {rhs : Expr} {rest : List MatchCase} {bs : List Binding} {r : Value}
     (hm : Matches O P (.Env tys vars) v pat (some bs))
-    (hr : Evals O P (.Env tys (append_env bs vars)) rhs r) :
-    CasesEval O P (.Env tys vars) v (.MatchCase pat none rhs :: rest) r := by
+    {d : Result Value} (hr : Evals O P (.Env tys (append_env bs vars)) rhs r) :
+    CasesEval O P (.Env tys vars) v (.MatchCase pat none rhs :: rest) r d := by
   obtain ⟨n, hn⟩ := hm
   obtain ⟨k, hk⟩ := hr
   refine ⟨max n k, ?_⟩
@@ -140,8 +149,8 @@ theorem casesEval_hit_guard (hO : O.Sound) {tys : List TypeBinding} {vars : List
     {v : Value} {pat : Pattern} {g rhs : Expr} {rest : List MatchCase} {bs : List Binding}
     {r : Value} (hm : Matches O P (.Env tys vars) v pat (some bs))
     (hg : Evals O P (.Env tys (append_env bs vars)) g (.BoolV true))
-    (hr : Evals O P (.Env tys (append_env bs vars)) rhs r) :
-    CasesEval O P (.Env tys vars) v (.MatchCase pat (some g) rhs :: rest) r := by
+    (hr : Evals O P (.Env tys (append_env bs vars)) rhs r) {d : Result Value} :
+    CasesEval O P (.Env tys vars) v (.MatchCase pat (some g) rhs :: rest) r d := by
   obtain ⟨n, hn⟩ := hm
   obtain ⟨j, hj⟩ := hg
   obtain ⟨k, hk⟩ := hr
@@ -154,8 +163,8 @@ theorem casesEval_hit_guard (hO : O.Sound) {tys : List TypeBinding} {vars : List
 /-- A case whose pattern doesn't match leaves the value to the next cases. -/
 theorem casesEval_miss (hO : O.Sound) {env : Env} {v : Value} {pat : Pattern}
     {g : Option Expr} {rhs : Expr} {rest : List MatchCase} {r : Value}
-    (hm : Matches O P env v pat none) (hr : CasesEval O P env v rest r) :
-    CasesEval O P env v (.MatchCase pat g rhs :: rest) r := by
+    {d : Result Value} (hm : Matches O P env v pat none) (hr : CasesEval O P env v rest r d) :
+    CasesEval O P env v (.MatchCase pat g rhs :: rest) r d := by
   obtain ⟨n, hn⟩ := hm
   obtain ⟨k, hk⟩ := hr
   refine ⟨max n k, ?_⟩
@@ -167,8 +176,8 @@ theorem casesEval_guard_false (hO : O.Sound) {tys : List TypeBinding} {vars : Li
     {v : Value} {pat : Pattern} {g rhs : Expr} {rest : List MatchCase} {bs : List Binding}
     {r : Value} (hm : Matches O P (.Env tys vars) v pat (some bs))
     (hg : Evals O P (.Env tys (append_env bs vars)) g (.BoolV false))
-    (hr : CasesEval O P (.Env tys vars) v rest r) :
-    CasesEval O P (.Env tys vars) v (.MatchCase pat (some g) rhs :: rest) r := by
+    {d : Result Value} (hr : CasesEval O P (.Env tys vars) v rest r d) :
+    CasesEval O P (.Env tys vars) v (.MatchCase pat (some g) rhs :: rest) r d := by
   obtain ⟨n, hn⟩ := hm
   obtain ⟨j, hj⟩ := hg
   obtain ⟨k, hk⟩ := hr
@@ -177,6 +186,10 @@ theorem casesEval_guard_false (hO : O.Sound) {tys : List TypeBinding} {vars : Li
   dsimp only
   rw [eval_bool_ok.mpr (eval_mono hO (by omega) hj)]
   simpa using cases_mono hO (by omega) hk
+
+/-- No case applies: the cases give what they give when none does. -/
+theorem casesEval_nil {env : Env} {v r : Value} : CasesEval O P env v [] r (.Ok r) :=
+  ⟨0, by rw [eval_cases]⟩
 
 /-- A `match` returns what its cases do on the scrutinee's value. -/
 theorem evals_match (hO : O.Sound) {env : Env} {s : Expr} {cases : List MatchCase} {v r : Value}
@@ -194,6 +207,25 @@ theorem reduces_match (hO : O.Sound) {env : Env} {s : Expr} {cases : List MatchC
     {v r : Value} {T : Ty} (hs : Evals O P env s v) (hc : CasesEval O P env v cases r)
     (ht : HasType O P env r T) : Reduces O P env (.MatchExpr s cases) T :=
   ⟨r, evals_match hO hs hc, ht⟩
+
+/-- `passes` holds when the output is what the cases return on the input, or the output itself
+where no case applies, as the oracle's equality decides. -/
+theorem evals_passes (hO : O.Sound) {env : Env} {i o : Expr} {cases : List MatchCase}
+    {v w r : Value} {b : Bool} (hi : Evals O P env i v) (ho : Evals O P env o w)
+    (hc : CasesEval O P env v cases r (.Ok w)) (he : ∃ n, O.value_eq P n w r = .Ok b) :
+    Evals O P env (.Passes i o cases) (.BoolV b) := by
+  obtain ⟨n1, h1⟩ := hi
+  obtain ⟨n2, h2⟩ := ho
+  obtain ⟨k, hk⟩ := hc
+  obtain ⟨j, hj⟩ := he
+  refine ⟨max (max n1 n2) (max k j), ?_⟩
+  rw [eval, eval_mono hO (by omega) h2]
+  dsimp only
+  rw [eval_mono hO (by omega) h1]
+  dsimp only
+  rw [cases_mono hO (by omega) hk]
+  dsimp only
+  rw [(value_eq_mono_all hO (by omega) w r).ok hj]
 
 end
 
