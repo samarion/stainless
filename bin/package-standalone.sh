@@ -19,8 +19,8 @@ if [[ $(git diff --stat) != '' ]]; then
   STAINLESS_VERSION="$STAINLESS_VERSION-SNAPSHOT"
 fi
 
-SCALA_VERSION="3.10.1-RC1-bin-20260903-e1f9361-NIGHTLY"
-LIB_SCALA_VERSION="3.10.1-RC1-bin-20260903-e1f9361-NIGHTLY"
+SCALA_VERSION="3.11.0-RC1-bin-20261213-84c455a-NIGHTLY"
+LIB_SCALA_VERSION="3.11.0-RC1-bin-20261213-84c455a-NIGHTLY"
 LIB_SCALA_VERSION_JAR_NAME_PART=$(echo $LIB_SCALA_VERSION | cut -d '.' -f 1)
 Z3_VERSION="5.4.1"
 CVC5_VERSION="1.4.2"
@@ -217,7 +217,7 @@ function package {
 
   cp "$STAINLESS_LIB_BIN_JAR_PATH" "$TMPD/lib/stainless-library.jar" >> $LOG || fail
   cp "$STAINLESS_LIB_SRC_JAR_PATH" "$TMPD/lib/stainless-library-sources.jar" >> $LOG || fail
-  cp "bin/stainless-cli" "$TMPD/stainless-cli" >> $LOG || fail
+  sed "s#{SCALA_VERSION}#$LIB_SCALA_VERSION#g" "bin/stainless-cli" > "$TMPD/stainless-cli" || fail
   chmod +x "$TMPD/stainless-cli" >> $LOG || fail
 
   cd "$TMPD" && \
