@@ -96,7 +96,7 @@ theorem sim_has_type (hO : O.Sound) (hV : RespectsValues O) {P : Program} {env :
   rename_i P' env' w u
   obtain ⟨tys', v2⟩ := env'
   obtain ⟨rfl, rfl, hv, rho, hg⟩ := h
-  intro d qa qa' H
+  intro d qa qa' HG H
   cases t
   case TypeParameter x =>
     unfold pair_type at hg; split at hg <;> try exact (G.not_none hg).elim

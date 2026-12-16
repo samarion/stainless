@@ -30,7 +30,7 @@ theorem sim_has_shape (hO : O.Sound) (hV : RespectsValues O) {P : Program} {env 
   rename_i P' env' w u
   obtain ⟨tys', v2⟩ := env'
   obtain ⟨rfl, rfl, hv, rfl⟩ := h
-  intro d qa qa' H
+  intro d qa qa' HG H
   cases t
   case TypeParameter x =>
     simp only [Oracle.rhsWith, env_types]
@@ -116,20 +116,18 @@ theorem sim_has_shape (hO : O.Sound) (hV : RespectsValues O) {P : Program} {env 
 
 theorem sim_function_has_shape (hV : RespectsValues O) {P : Program} {env : Env} {f : Value}
     {from_ : List Ty} {to : Ty} {q' : Question}
-    (h : QE (.function_has_shape P env f from_ to) q') {qa : Question → Bool}
-    (hqa : ∀ r r', QE r r' → qa r = qa r') (d : Bool) :
-    Imp d (O.rhsWith qa (.function_has_shape P env f from_ to)) (O.rhsWith qa q') := by
+    (h : QE (.function_has_shape P env f from_ to) q') :
+    Sim O polS (.function_has_shape P env f from_ to) q' := by
   obtain ⟨tys, v1⟩ := env
   cases q' <;> try exact h.elim
   rename_i P' env' g from' to'
   obtain ⟨tys', v2⟩ := env'
   obtain ⟨rfl, rfl, hf, rfl, rfl⟩ := h
-  have H : ∀ r r', QE r r' → Imp (d == polS r) (qa r) (qa r') :=
-    fun r r' h => Imp.of_eq (hqa r r' h)
+  intro d qa qa' HG H
   simp only [Oracle.rhsWith]
   refine Imp.all3
-    (fun vs fuel r hr => apply_fw hV (guard_resp hqa) fuel hf (values_refl' vs) hr)
-    (fun vs fuel r' hr => apply_bw hV (guard_resp_bw hqa) fuel hf (values_refl' vs) hr)
+    (fun vs fuel r hr => apply_fw hV HG.fw fuel hf (values_refl' vs) hr)
+    (fun vs fuel r' hr => apply_bw hV HG.bw fuel hf (values_refl' vs) hr)
     (fun vs fuel r r' hrr => ?_)
   exact Imp.or (Imp.not (Hn H rfl ⟨rfl, rfl, values_refl' vs, rfl⟩))
     (Hp H rfl ⟨rfl, rfl, hrr, rfl⟩)
@@ -142,7 +140,7 @@ theorem sim_have_shapes {P : Program} {env : Env} {vs : List Value} {ts : List T
   rename_i P' env' ws us
   obtain ⟨tys', v2⟩ := env'
   obtain ⟨rfl, rfl, hv, rfl⟩ := h
-  intro d qa qa' H
+  intro d qa qa' HG H
   cases vs <;> cases ws <;> simp [EVs] at hv <;> cases ts <;>
     simp only [Oracle.rhsWith] <;> (try exact Imp.refl _ _)
   exact Imp.and (Hpos H ⟨rfl, rfl, hv.1, rfl⟩) (Hpos H ⟨rfl, rfl, hv.2, rfl⟩)
@@ -155,7 +153,7 @@ theorem sim_all_have_shape {P : Program} {env : Env} {vs : List Value} {t : Ty}
   rename_i P' env' ws u
   obtain ⟨tys', v2⟩ := env'
   obtain ⟨rfl, rfl, hv, rfl⟩ := h
-  intro d qa qa' H
+  intro d qa qa' HG H
   cases vs <;> cases ws <;> simp [EVs] at hv <;>
     simp only [Oracle.rhsWith] <;> (try exact Imp.refl _ _)
   exact Imp.and (Hpos H ⟨rfl, rfl, hv.1, rfl⟩) (Hpos H ⟨rfl, rfl, hv.2, rfl⟩)
@@ -167,7 +165,7 @@ theorem sim_bag_shape {P : Program} {env : Env} {xs : List BagEntry} {t : Ty} {q
   rename_i P' env' ys u
   obtain ⟨tys', v2⟩ := env'
   obtain ⟨rfl, rfl, hv, rfl⟩ := h
-  intro d qa qa' H
+  intro d qa qa' HG H
   rcases xs with _ | ⟨⟨x, n⟩, xs⟩ <;> rcases ys with _ | ⟨⟨y, m⟩, ys⟩ <;> simp [EB] at hv <;>
     simp only [Oracle.rhsWith] <;> (try exact Imp.refl _ _)
   obtain ⟨⟨rfl, hx⟩, hr⟩ := hv
@@ -181,7 +179,7 @@ theorem sim_map_shape {P : Program} {env : Env} {xs : List MapEntry} {t u : Ty} 
   rename_i P' env' ys t' u'
   obtain ⟨tys', v2⟩ := env'
   obtain ⟨rfl, rfl, hv, rfl, rfl⟩ := h
-  intro d qa qa' H
+  intro d qa qa' HG H
   rcases xs with _ | ⟨⟨k, x⟩, xs⟩ <;> rcases ys with _ | ⟨⟨l, y⟩, ys⟩ <;> simp [EM] at hv <;>
     simp only [Oracle.rhsWith] <;> (try exact Imp.refl _ _)
   obtain ⟨⟨hk, hx⟩, hr⟩ := hv

@@ -94,16 +94,16 @@ theorem sim_holds (hV : RespectsValues O) {P : Program} {env : Env} {e : Expr} {
   rename_i P' env' f
   obtain ⟨tys', v2⟩ := env'
   obtain ⟨rfl, rfl, rho, hg⟩ := h
-  intro d qa qa' H
+  intro d qa qa' HG H
   simp only [Oracle.rhsWith]
   refine Imp.dec ?_ ?_
   · rintro rfl ⟨fuel, v, hh⟩
     obtain ⟨hv, hh⟩ := band_dec.mp hh
-    obtain ⟨w, hw, hvw⟩ := eval_fw hV (gfw H) fuel tys hg hv
+    obtain ⟨w, hw, hvw⟩ := eval_fw hV HG.fw fuel tys hg hv
     exact ⟨fuel, w, band_dec.mpr ⟨hw, (vhw_imp H (fun _ _ _ => rfl) hvw).fw hh⟩⟩
   · rintro rfl ⟨fuel, w, hh⟩
     obtain ⟨hw, hh⟩ := band_dec.mp hh
-    obtain ⟨v, hv, hvw⟩ := eval_bw hV (gbw H) fuel tys hg hw
+    obtain ⟨v, hv, hvw⟩ := eval_bw hV HG.bw fuel tys hg hw
     exact ⟨fuel, v, band_dec.mpr ⟨hv, (vhw_imp H (fun _ _ _ => rfl) hvw).bw hh⟩⟩
 
 theorem sim_fails (hV : RespectsValues O) {P : Program} {env : Env} {e : Expr} {q' : Question}
@@ -113,16 +113,16 @@ theorem sim_fails (hV : RespectsValues O) {P : Program} {env : Env} {e : Expr} {
   rename_i P' env' f
   obtain ⟨tys', v2⟩ := env'
   obtain ⟨rfl, rfl, rho, hg⟩ := h
-  intro d qa qa' H
+  intro d qa qa' HG H
   simp only [Oracle.rhsWith]
   refine Imp.dec ?_ ?_
   · rintro rfl ⟨fuel, v, hh⟩
     obtain ⟨hv, hh⟩ := band_dec.mp hh
-    obtain ⟨w, hw, hvw⟩ := eval_fw hV (gfw H) fuel tys hg hv
+    obtain ⟨w, hw, hvw⟩ := eval_fw hV HG.fw fuel tys hg hv
     exact ⟨fuel, w, band_dec.mpr ⟨hw, (vfw_imp H (fun _ _ _ => rfl) hvw).fw hh⟩⟩
   · rintro rfl ⟨fuel, w, hh⟩
     obtain ⟨hw, hh⟩ := band_dec.mp hh
-    obtain ⟨v, hv, hvw⟩ := eval_bw hV (gbw H) fuel tys hg hw
+    obtain ⟨v, hv, hvw⟩ := eval_bw hV HG.bw fuel tys hg hw
     exact ⟨fuel, v, band_dec.mpr ⟨hv, (vfw_imp H (fun _ _ _ => rfl) hvw).bw hh⟩⟩
 
 theorem sim_invariant (hV : RespectsValues O) {P : Program} {f : Id} {args : List Ty}
@@ -131,18 +131,18 @@ theorem sim_invariant (hV : RespectsValues O) {P : Program} {f : Id} {args : Lis
     Sim O pos (.invariant_holds P f args tenv v) q' := by
   cases q' <;> try exact h.elim
   obtain ⟨rfl, rfl, rfl, rfl, hv⟩ := h
-  intro d qa qa' H
+  intro d qa qa' HG H
   simp only [Oracle.rhsWith]
   rename_i w0
   have hvs : EVs [v] [w0] := by simpa [EVs] using hv
   refine Imp.dec ?_ ?_
   · rintro rfl ⟨fuel, r, hh⟩
     obtain ⟨hr, hh⟩ := band_dec.mp hh
-    obtain ⟨w, hw, hvw⟩ := call_fw hV (gfw H) fuel f args tenv hvs hr
+    obtain ⟨w, hw, hvw⟩ := call_fw hV HG.fw fuel f args tenv hvs hr
     exact ⟨fuel, w, band_dec.mpr ⟨hw, (vhw_imp H (fun _ _ _ => rfl) hvw).fw hh⟩⟩
   · rintro rfl ⟨fuel, w, hh⟩
     obtain ⟨hw, hh⟩ := band_dec.mp hh
-    obtain ⟨r, hr, hvw⟩ := call_bw hV (gbw H) fuel f args tenv hvs hw
+    obtain ⟨r, hr, hvw⟩ := call_bw hV HG.bw fuel f args tenv hvs hw
     exact ⟨fuel, r, band_dec.mpr ⟨hr, (vhw_imp H (fun _ _ _ => rfl) hvw).bw hh⟩⟩
 
 end

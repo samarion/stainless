@@ -56,38 +56,6 @@ variable {O : Oracle}
 /-- The questions that a definition consults positively only. -/
 abbrev pos : Question → Bool := fun _ => true
 
-theorem gfw {qa qa' : Question → Bool} {pol : Question → Bool}
-    (H : ∀ r r', QE r r' → Imp (true == pol r) (qa r) (qa' r'))
-    (hp : ∀ P env p, pol (.assumption_holds P env p) = true ∧
-      pol (.assumption_fails P env p) = true := by intros; exact ⟨rfl, rfl⟩) :
-    GuardFw qa qa' :=
-  ⟨fun P env p env2 q hc h => by
-      have := H (.assumption_holds P env p) (.assumption_holds P env2 q) ⟨rfl, hc⟩
-      simp only [(hp P env p).1, Imp] at this
-      simp at this
-      exact this h,
-    fun P env p env2 q hc h => by
-      have := H (.assumption_fails P env p) (.assumption_fails P env2 q) ⟨rfl, hc⟩
-      simp only [(hp P env p).2, Imp] at this
-      simp at this
-      exact this h⟩
-
-theorem gbw {qa qa' : Question → Bool} {pol : Question → Bool}
-    (H : ∀ r r', QE r r' → Imp (false == pol r) (qa r) (qa' r'))
-    (hp : ∀ P env p, pol (.assumption_holds P env p) = true ∧
-      pol (.assumption_fails P env p) = true := by intros; exact ⟨rfl, rfl⟩) :
-    GuardBw qa qa' :=
-  ⟨fun P env p env2 q hc h => by
-      have := H (.assumption_holds P env p) (.assumption_holds P env2 q) ⟨rfl, hc⟩
-      simp only [(hp P env p).1, Imp] at this
-      simp at this
-      exact this h,
-    fun P env p env2 q hc h => by
-      have := H (.assumption_fails P env p) (.assumption_fails P env2 q) ⟨rfl, hc⟩
-      simp only [(hp P env p).2, Imp] at this
-      simp at this
-      exact this h⟩
-
 /-- Answers that answer equivalent questions alike answer the assumptions of a class alike. -/
 theorem guard_resp {qa : Question → Bool} (hqa : ∀ r r', QE r r' → qa r = qa r') : GuardFw qa qa :=
   ⟨fun P env p env2 q hc h => (hqa (.assumption_holds P env p) (.assumption_holds P env2 q)
@@ -107,7 +75,9 @@ answers that answer equivalent questions alike keep them equal. -/
 theorem Sim.resp {pol : Question → Bool} {q q' : Question} (h : Sim O pol q q')
     {qa : Question → Bool} (hqa : ∀ r r', QE r r' → qa r = qa r') (d : Bool) :
     Imp d (O.rhsWith qa q) (O.rhsWith qa q') :=
-  h d qa qa fun r r' hr => Imp.of_eq (hqa r r' hr)
+  h d qa qa (fun P env p env2 q hc => ⟨hqa (.assumption_holds P env p) (.assumption_holds P env2 q)
+    ⟨rfl, hc⟩, hqa (.assumption_fails P env p) (.assumption_fails P env2 q) ⟨rfl, hc⟩⟩)
+    fun r r' hr => Imp.of_eq (hqa r r' hr)
 
 theorem Hpos {d : Bool} {qa qa' : Question → Bool}
     (H : ∀ r r', QE r r' → Imp (d == pos r) (qa r) (qa' r')) {r r' : Question} (h : QE r r') :
@@ -121,7 +91,7 @@ theorem sim_have_types {P : Program} {env : Env} {vs : List Value} {ts : List Ty
   rename_i P' env' ws us
   obtain ⟨tys', v2⟩ := env'
   obtain ⟨rfl, rfl, hv, rho, hg⟩ := h
-  intro d qa qa' H
+  intro d qa qa' HG H
   cases vs <;> cases ws <;> simp [EVs] at hv <;> cases ts <;> cases us <;>
     simp only [pair_types] at hg <;> (try exact (G.not_none hg).elim) <;>
     simp only [Oracle.rhsWith] <;> (try exact Imp.refl _ _)
@@ -136,7 +106,7 @@ theorem sim_params {P : Program} {env : Env} {vs : List Value} {ps : List Param}
   rename_i P' env' ws qs
   obtain ⟨tys', v2⟩ := env'
   obtain ⟨rfl, rfl, hv, rho, hg⟩ := h
-  intro d qa qa' H
+  intro d qa qa' HG H
   cases vs <;> cases ws <;> simp [EVs] at hv <;> rcases ps with _ | ⟨⟨x, t⟩, ps⟩ <;>
     rcases qs with _ | ⟨⟨y, u⟩, qs⟩ <;>
     simp only [pair_params] at hg <;> (try exact (G.not_none hg).elim) <;>
@@ -152,7 +122,7 @@ theorem sim_all_have_type {P : Program} {env : Env} {vs : List Value} {t : Ty} {
   rename_i P' env' ws u
   obtain ⟨tys', v2⟩ := env'
   obtain ⟨rfl, rfl, hv, hg⟩ := h
-  intro d qa qa' H
+  intro d qa qa' HG H
   cases vs <;> cases ws <;> simp [EVs] at hv <;>
     simp only [Oracle.rhsWith] <;> (try exact Imp.refl _ _)
   exact Imp.and (Hpos H ⟨rfl, rfl, hv.1, hg⟩) (Hpos H ⟨rfl, rfl, hv.2, hg⟩)
@@ -164,7 +134,7 @@ theorem sim_bag {P : Program} {env : Env} {xs : List BagEntry} {t : Ty} {q' : Qu
   rename_i P' env' ys u
   obtain ⟨tys', v2⟩ := env'
   obtain ⟨rfl, rfl, hv, hg⟩ := h
-  intro d qa qa' H
+  intro d qa qa' HG H
   rcases xs with _ | ⟨⟨x, n⟩, xs⟩ <;> rcases ys with _ | ⟨⟨y, m⟩, ys⟩ <;> simp [EB] at hv <;>
     simp only [Oracle.rhsWith] <;> (try exact Imp.refl _ _)
   obtain ⟨⟨rfl, hx⟩, hr⟩ := hv
@@ -177,7 +147,7 @@ theorem sim_map {P : Program} {env : Env} {xs : List MapEntry} {t u : Ty} {q' : 
   rename_i P' env' ys t' u'
   obtain ⟨tys', v2⟩ := env'
   obtain ⟨rfl, rfl, hv, hg, hg'⟩ := h
-  intro d qa qa' H
+  intro d qa qa' HG H
   rcases xs with _ | ⟨⟨k, x⟩, xs⟩ <;> rcases ys with _ | ⟨⟨l, y⟩, ys⟩ <;> simp [EM] at hv <;>
     simp only [Oracle.rhsWith] <;> (try exact Imp.refl _ _)
   obtain ⟨⟨hk, hx⟩, hr⟩ := hv
@@ -192,7 +162,7 @@ theorem sim_sigma {P : Program} {env : Env} {vs : List Value} {ps : List Param} 
   rename_i P' env' ws qs to'
   obtain ⟨tys', v2⟩ := env'
   obtain ⟨rfl, rfl, hv, rho, hg⟩ := h
-  intro d qa qa' H
+  intro d qa qa' HG H
   rw [G.join_iff] at hg
   obtain ⟨hp, ht⟩ := hg
   rcases ps with _ | ⟨⟨x, t⟩, ps⟩ <;> rcases qs with _ | ⟨⟨y, u⟩, qs⟩ <;>

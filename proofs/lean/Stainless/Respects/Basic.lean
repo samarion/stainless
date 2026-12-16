@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Stainless.Equivalent
 import Stainless.Founded
+import Stainless.Classes
 
 /-!
 # Equivalent questions
@@ -217,6 +218,30 @@ theorem GuardBw.fw {qa qa' : Question → Bool} (H : GuardBw qa qa') : GuardFw q
   ⟨fun P env p env2 q hc h => H.1 P env2 q env p hc.symm h,
     fun P env p env2 q hc h => H.2 P env2 q env p hc.symm h⟩
 
+/-- Answers that agree on the assumptions of propositions of a class. -/
+def GuardEq (qa qa' : Question → Bool) : Prop :=
+  ∀ P env p env2 q, Chain (.PropV p env) (.PropV q env2) →
+    qa (.assumption_holds P env p) = qa' (.assumption_holds P env2 q) ∧
+      qa (.assumption_fails P env p) = qa' (.assumption_fails P env2 q)
+
+theorem GuardEq.fw {qa qa' : Question → Bool} (H : GuardEq qa qa') : GuardFw qa qa' :=
+  ⟨fun P env p env2 q hc h => (H P env p env2 q hc).1 ▸ h,
+    fun P env p env2 q hc h => (H P env p env2 q hc).2 ▸ h⟩
+
+theorem GuardEq.bw {qa qa' : Question → Bool} (H : GuardEq qa qa') : GuardBw qa qa' :=
+  ⟨fun P env p env2 q hc h => (H P env p env2 q hc).1.symm ▸ h,
+    fun P env p env2 q hc h => (H P env p env2 q hc).2.symm ▸ h⟩
+
+theorem GuardEq.left {qa qa' : Question → Bool} (H : GuardEq qa qa') : GuardFw qa qa :=
+  ⟨fun P env p env2 q hc h => by
+      rw [(H P env p env2 q hc).1, ← (H P env2 q env2 q (Chain.refl _)).1] at h; exact h,
+    fun P env p env2 q hc h => by
+      rw [(H P env p env2 q hc).2, ← (H P env2 q env2 q (Chain.refl _)).2] at h; exact h⟩
+
+theorem GuardEq.agree {qa qa' : Question → Bool} (H : GuardEq qa qa') : AgreeGuard qa qa' :=
+  ⟨fun P env p => (H P env p env p (Chain.refl _)).1,
+    fun P env p => (H P env p env p (Chain.refl _)).2⟩
+
 section
 variable {P : Program}
 
@@ -266,6 +291,15 @@ theorem eval_rr_resp (hV : RespectsValues O) {qa : Question → Bool} (H : Guard
     e f rho v1 v2 tys h
   rw [eval_withAnswers_eq, eval_withAnswers_eq] at hrr
   rwa [eval_with_congr (fun _ => H.agree), eval_with_congr (fun _ => H.agree)]
+
+/-- With answers that agree on the assumptions of a class, guarded evaluation of two expressions
+that match gives equivalent results. -/
+theorem eval_rr_g (hV : RespectsValues O) {qa qa' : Question → Bool} (H : GuardEq qa qa')
+    (n : Int) {e f : Expr} {rho : List IdPair} {v1 v2 : List Binding} (tys : List TypeBinding)
+    (h : G rho v1 v2 (pair_expr rho e f)) :
+    RR EV (eval_with O qa P true n (.Env tys v1) e) (eval_with O qa' P true n (.Env tys v2) f) := by
+  rw [← eval_with_congr (fun _ => H.agree)]
+  exact eval_rr_resp hV H.left n tys h
 
 theorem apply_fw (hV : RespectsValues O) {qa qa' : Question → Bool} (H : GuardFw qa qa')
     (n : Int) {f g : Value} {vs ws : List Value} (hf : EV f g) (hvs : EVs vs ws) {v : Value}
@@ -391,7 +425,7 @@ def Imp (d : Bool) (a b : Bool) : Prop :=
 in the direction `d` on those of polarity `pol` and in the other on the others, the definitions
 are ordered in the direction `d`. -/
 def Sim (O : Oracle) (pol : Question → Bool) (q q' : Question) : Prop :=
-  ∀ (d : Bool) (qa qa' : Question → Bool),
+  ∀ (d : Bool) (qa qa' : Question → Bool), GuardEq qa qa' →
     (∀ r r', QE r r' → Imp (d == pol r) (qa r) (qa' r')) →
     Imp d (O.rhsWith qa q) (O.rhsWith qa' q')
 
@@ -424,33 +458,144 @@ theorem fillE_of_not {E : Question → Bool → Prop} {g : Question → Bool} {r
 
 variable {O : Oracle}
 
-/-- Determination gives equivalent questions the same answers, where the definition of each
-question simulates that of an equivalent one. -/
-theorem det_of_sim (hsim : ∀ q q', QE q q' → ∃ pol, Sim O pol q q') {q : Question} {β : Bool}
-    (h : O.Det q β) : ∀ q', QE q q' → O.Det q' β := by
-  refine Oracle.Det.induct (fun q β => ∀ q', QE q q' → O.Det q' β) ?_ h
-  rintro q β ⟨E, ih, hf, hs⟩ q' hq
-  obtain ⟨pol, sim⟩ := hsim q q' hq
-  refine Oracle.Det.step fun qa' hqa' => ?_
+/-! ## Classes of assumptions
+
+Determination reads the definitions with answers that answer the assumptions of the propositions
+of a class alike (`SA`), so that guarded evaluation reads them alike in both definitions. -/
+
+/-- Assumptions of propositions of a class. -/
+def QA : Question → Question → Prop
+  | .assumption_holds P env p, .assumption_holds P' env' q =>
+    P = P' ∧ Chain (.PropV p env) (.PropV q env')
+  | .assumption_fails P env p, .assumption_fails P' env' q =>
+    P = P' ∧ Chain (.PropV p env) (.PropV q env')
+  | _, _ => False
+
+/-- The same question, or assumptions of propositions of a class. -/
+def SA (r r' : Question) : Prop := r = r' ∨ QA r r'
+
+/-- Whether a question is an assumption. -/
+def isAsm : Question → Bool
+  | .assumption_holds .. => true
+  | .assumption_fails .. => true
+  | _ => false
+
+theorem QA.symm {r r' : Question} (h : QA r r') : QA r' r := by
+  cases r <;> try exact (h : False).elim
+  all_goals cases r' <;> try exact (h : False).elim
+  all_goals exact ⟨h.1.symm, h.2.symm⟩
+
+theorem QA.trans {r r' r'' : Question} (h : QA r r') (h' : QA r' r'') : QA r r'' := by
+  cases r <;> try exact (h : False).elim
+  all_goals cases r' <;> try exact (h : False).elim
+  all_goals cases r'' <;> try exact (h' : False).elim
+  all_goals exact ⟨h.1.trans h'.1, h.2.trans h'.2⟩
+
+theorem QA.isAsm {r r' : Question} (h : QA r r') : isAsm r = true ∧ isAsm r' = true := by
+  cases r <;> try exact (h : False).elim
+  all_goals cases r' <;> try exact (h : False).elim
+  all_goals exact ⟨rfl, rfl⟩
+
+theorem sa_equivalence : Equivalence SA where
+  refl _ := .inl rfl
+  symm
+    | .inl h => .inl h.symm
+    | .inr h => .inr h.symm
+  trans
+    | .inl h, h' => h ▸ h'
+    | .inr h, .inl h' => h' ▸ .inr h
+    | .inr h, .inr h' => .inr (h.trans h')
+
+theorem QE.qa {r r' : Question} (h : QE r r') (ha : isAsm r = true) : QA r r' := by
+  unfold QE at h; split at h <;> first | exact h.elim | exact h | (simp [isAsm] at ha; done)
+
+theorem QE.not_asm {r r' : Question} (h : QE r r') (ha : isAsm r = false) : isAsm r' = false := by
+  unfold QE at h; split at h <;> first | exact h.elim | rfl | (simp [isAsm] at ha; done)
+
+theorem imp_of_eq {d a b : Bool} (h : a = b) : Imp d a b := by
+  subst h; cases d <;> simp [Imp]
+
+/-- Answers that answer the assumptions of a class alike agree on them with the answers `qa'`,
+where they are `qa'` on the assumptions. -/
+theorem guardEq_of_resp {qa qa' : Question → Bool} (hr : Respecting SA qa')
+    (ha : ∀ r, isAsm r = true → qa r = qa' r) : GuardEq qa qa' := fun P env p env2 q hc =>
+  ⟨(ha _ rfl).trans (hr _ _ (.inr ⟨rfl, hc⟩)), (ha _ rfl).trans (hr _ _ (.inr ⟨rfl, hc⟩))⟩
+
+open Classical in
+/-- The answers `qa'` on the assumptions, and `g` on the other questions. -/
+noncomputable def onAsm (qa' g : Question → Bool) (r : Question) : Bool :=
+  if isAsm r then qa' r else g r
+
+section
+variable (hrhs : ∀ q q' qa, SA q q' → Respecting SA qa → O.rhsWith qa q = O.rhsWith qa q')
+include hrhs
+
+/-- Determination with answers that answer the assumptions of a class alike gives equivalent
+questions the same answers, where the definition of each question simulates that of an
+equivalent one. -/
+theorem det_of_sim (hsim : ∀ q q', QE q q' → isAsm q = false → ∃ pol, Sim O pol q q')
+    {q : Question} {β : Bool}
+    (h : O.DetC SA q β) : ∀ q', QE q q' → O.DetC SA q' β := by
+  refine (Oracle.DetC.induct (fun q β => O.DetC SA q β ∧ ∀ q', QE q q' → O.DetC SA q' β) ?_ h).2
+  rintro q β ⟨E, ih, hf, hs⟩
+  have hc : O.DetC SA q β := Oracle.DetC.closed ⟨E, fun r γ e => (ih r γ e).1, hf, hs⟩
+  refine ⟨hc, fun q' hq => ?_⟩
+  cases ha : isAsm q
+  case true => exact hc.inv hrhs (.inr (hq.qa ha))
+  obtain ⟨pol, sim⟩ := hsim q q' hq ha
+  have hfun : Functional E := fun r γ γ' e e' => hf r r γ γ' (.inl rfl) e e'
+  refine Oracle.DetC.closed ⟨fun r' γ => ∃ r, QE r r' ∧ E r γ,
+    fun r' γ ⟨r, hr, e⟩ => (ih r γ e).2 r' hr, fun r1 r2 γ1 γ2 h12 ⟨a, ha, ea⟩ ⟨b, hb, eb⟩ =>
+      Oracle.DetC.classFun sa_equivalence hrhs ((ih a γ1 ea).2 r1 ha) h12 ((ih b γ2 eb).2 r2 hb),
+    fun qa' hres hqa' => ?_⟩
+  -- The answers of `E` on the assumptions are those of `qa'`.
+  have hasm : ∀ r γ, isAsm r = true → E r γ → qa' r = γ := fun r γ ha e => by
+    refine hqa' r γ ⟨r, ?_, e⟩
+    cases r <;> simp only [isAsm, Bool.false_eq_true] at ha <;> exact ⟨rfl, Chain.refl _⟩
   have no_false : ∀ r r', QE r r' → qa' r' = true → ¬ E r false := fun r r' hr h1 h2 => by
-    rw [hqa' _ _ (ih r false h2 r' hr)] at h1; cases h1
+    rw [hqa' _ _ ⟨r, hr, h2⟩] at h1; cases h1
+  -- The answers `qa'` on the assumptions and those of `E`, filled by polarity, elsewhere.
+  have build : ∀ g : Question → Bool, Respecting SA (onAsm qa' (fillE E g)) ∧
+      (∀ r γ, E r γ → onAsm qa' (fillE E g) r = γ) ∧ GuardEq (onAsm qa' (fillE E g)) qa' := by
+    intro g
+    have ha : ∀ r, isAsm r = true → onAsm qa' (fillE E g) r = qa' r := fun r h => by
+      simp [onAsm, h]
+    refine ⟨fun r r' hr => ?_, fun r γ e => ?_, guardEq_of_resp hres ha⟩
+    · rcases hr with rfl | hr
+      · rfl
+      · rw [ha r hr.isAsm.1, ha r' hr.isAsm.2]; exact hres r r' (.inr hr)
+    · cases hr : isAsm r
+      · simp only [onAsm, hr]; exact fillE_agrees hfun g r γ e
+      · rw [ha r hr]; exact hasm r γ hr e
+  have ord : ∀ (d : Bool) (g : Question → Bool), (∀ r r', QE r r' → isAsm r = false →
+      Imp (d == pol r) (fillE E g r) (qa' r')) →
+      ∀ r r', QE r r' → Imp (d == pol r) (onAsm qa' (fillE E g) r) (qa' r') := by
+    intro d g H r r' hr
+    cases ha : isAsm r
+    · simp only [onAsm, ha]; exact H r r' hr ha
+    · simp only [onAsm, ha, ite_true]
+      exact imp_of_eq (hres r r' (.inr (hr.qa ha)))
   cases β
-  · have H := sim false (fillE E pol) qa' fun r r' hr => by
+  · obtain ⟨_, hag, hG⟩ := build pol
+    have H := sim false _ qa' hG (ord false pol fun r r' hr _ => by
       cases hp : pol r <;> simp only [Imp, beq_self_eq_true, ite_true, Bool.false_eq_true,
         ite_false, show (false == true) = false from rfl]
-      · exact fun h1 => hqa' _ _ (ih r true (fillE_true hp h1) r' hr)
-      · exact fun h1 => fillE_of_not hp (no_false r r' hr h1)
+      · exact fun h1 => hqa' _ _ ⟨r, hr, fillE_true hp h1⟩
+      · exact fun h1 => fillE_of_not hp (no_false r r' hr h1))
     simp only [Imp, Bool.false_eq_true, ite_false] at H
-    rw [hs _ (fillE_agrees hf _)] at H
+    rw [hs _ (build pol).1 hag] at H
     cases h' : O.rhsWith qa' q'
     · rfl
     · cases H h'
-  · have H := sim true (fillE E fun r => !pol r) qa' fun r r' hr => by
+  · obtain ⟨_, hag, hG⟩ := build fun r => !pol r
+    have H := sim true _ qa' hG (ord true _ fun r r' hr _ => by
       cases hp : pol r <;> simp only [Imp, beq_self_eq_true, ite_true, Bool.false_eq_true,
         ite_false, show (true == false) = false from rfl]
       · exact fun h1 => fillE_of_not (by simp [hp]) (no_false r r' hr h1)
-      · exact fun h1 => hqa' _ _ (ih r true (fillE_true (by simp [hp]) h1) r' hr)
+      · exact fun h1 => hqa' _ _ ⟨r, hr, fillE_true (by simp [hp]) h1⟩)
     simp only [Imp, ite_true] at H
-    exact H (hs _ (fillE_agrees hf _))
+    exact H (hs _ (build _).1 hag)
+
+end
 
 end Stainless.Equivalent

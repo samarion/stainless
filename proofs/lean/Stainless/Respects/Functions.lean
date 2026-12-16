@@ -45,38 +45,36 @@ theorem Imp.all3 {d : Bool} {p p' : List Value → Int → Value → Prop}
 section
 variable {O : Oracle}
 
-theorem imp_returns (hV : RespectsValues O) {P : Program} {d : Bool} {qa : Question → Bool}
-    (hqa : ∀ r r', QE r r' → qa r = qa r') {f g : Value} (hf : EV f g) (vs : List Value) :
+theorem imp_returns (hV : RespectsValues O) {P : Program} {d : Bool} {qa qa' : Question → Bool}
+    (HG : GuardEq qa qa') {f g : Value} (hf : EV f g) (vs : List Value) :
     Imp d (decide (∃ (fuel : Int) (r : Value),
         decide (apply_with O qa P true fuel f vs = .Ok r) = true))
       (decide (∃ (fuel : Int) (r : Value),
-        decide (apply_with O qa P true fuel g vs = .Ok r) = true)) := by
+        decide (apply_with O qa' P true fuel g vs = .Ok r) = true)) := by
   refine Imp.dec ?_ ?_
   · rintro - ⟨fuel, r, hr⟩
-    obtain ⟨r', hr', -⟩ := apply_fw hV (guard_resp hqa) fuel hf (values_refl' vs) (of_decide_eq_true hr)
+    obtain ⟨r', hr', -⟩ := apply_fw hV HG.fw fuel hf (values_refl' vs) (of_decide_eq_true hr)
     exact ⟨fuel, r', decide_eq_true hr'⟩
   · rintro - ⟨fuel, r', hr'⟩
-    obtain ⟨r, hr, -⟩ := apply_bw hV (guard_resp_bw hqa) fuel hf (values_refl' vs) (of_decide_eq_true hr')
+    obtain ⟨r, hr, -⟩ := apply_bw hV HG.bw fuel hf (values_refl' vs) (of_decide_eq_true hr')
     exact ⟨fuel, r, decide_eq_true hr⟩
 
 theorem sim_function_has_type (hV : RespectsValues O) {P : Program} {env : Env} {f : Value}
     {from_ : List Ty} {to : Ty} {q' : Question}
-    (h : QE (.function_has_type P env f from_ to) q') {qa : Question → Bool}
-    (hqa : ∀ r r', QE r r' → qa r = qa r') (d : Bool) :
-    Imp d (O.rhsWith qa (.function_has_type P env f from_ to)) (O.rhsWith qa q') := by
+    (h : QE (.function_has_type P env f from_ to) q') :
+    Sim O polN (.function_has_type P env f from_ to) q' := by
   obtain ⟨tys, v1⟩ := env
   cases q' <;> try exact h.elim
   rename_i P' env' g from' to'
   obtain ⟨tys', v2⟩ := env'
   obtain ⟨rfl, rfl, hf, hfrom, hto⟩ := h
-  have H : ∀ r r', QE r r' → Imp (d == polN r) (qa r) (qa r') :=
-    fun r r' h => Imp.of_eq (hqa r r' h)
+  intro d qa qa' HG H
   simp only [Oracle.rhsWith]
   obtain ⟨r1, xs, hxs, hrx⟩ := hfrom
   obtain ⟨r2, ys, hys, hry⟩ := hto
   refine Imp.all3
-    (fun vs fuel r hr => apply_fw hV (guard_resp hqa) fuel hf (values_refl' vs) hr)
-    (fun vs fuel r' hr => apply_bw hV (guard_resp_bw hqa) fuel hf (values_refl' vs) hr)
+    (fun vs fuel r hr => apply_fw hV HG.fw fuel hf (values_refl' vs) hr)
+    (fun vs fuel r' hr => apply_bw hV HG.bw fuel hf (values_refl' vs) hr)
     (fun vs fuel r r' hrr => ?_)
   exact Imp.and
     (Imp.or
@@ -90,54 +88,48 @@ theorem sim_function_has_type (hV : RespectsValues O) {P : Program} {env : Env} 
       (Hp H rfl ⟨rfl, rfl, hrr, r2, ys, hys, hry⟩)))
 
 theorem sim_function_terminates (hV : RespectsValues O) {P : Program} {env : Env} {f : Value}
-    {from_ : List Ty} {q' : Question} (h : QE (.function_terminates P env f from_) q') {qa : Question → Bool}
-    (hqa : ∀ r r', QE r r' → qa r = qa r') (d : Bool) :
-    Imp d (O.rhsWith qa (.function_terminates P env f from_)) (O.rhsWith qa q') := by
+    {from_ : List Ty} {q' : Question} (h : QE (.function_terminates P env f from_) q') :
+    Sim O polN (.function_terminates P env f from_) q' := by
   obtain ⟨tys, v1⟩ := env
   cases q' <;> try exact h.elim
   rename_i P' env' g from'
   obtain ⟨tys', v2⟩ := env'
   obtain ⟨rfl, rfl, hf, hfrom⟩ := h
-  have H : ∀ r r', QE r r' → Imp (d == polN r) (qa r) (qa r') :=
-    fun r r' h => Imp.of_eq (hqa r r' h)
+  intro d qa qa' HG H
   obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
   cases ft <;> simp only [Oracle.rhsWith]
   · exact Imp.refl _ _
   · refine Imp.all (fun vs => ⟨vs, ?_⟩) (fun vs => ⟨vs, ?_⟩) <;>
-      exact Imp.or (Imp.not (Hn H rfl ⟨rfl, rfl, values_refl' vs, hfrom⟩)) (imp_returns hV hqa hf vs)
+      exact Imp.or (Imp.not (Hn H rfl ⟨rfl, rfl, values_refl' vs, hfrom⟩)) (imp_returns hV HG hf vs)
 
 theorem sim_pi_terminates (hV : RespectsValues O) {P : Program} {env : Env} {f : Value}
-    {ps : List Param} {q' : Question} (h : QE (.pi_terminates P env f ps) q') {qa : Question → Bool}
-    (hqa : ∀ r r', QE r r' → qa r = qa r') (d : Bool) :
-    Imp d (O.rhsWith qa (.pi_terminates P env f ps)) (O.rhsWith qa q') := by
+    {ps : List Param} {q' : Question} (h : QE (.pi_terminates P env f ps) q') :
+    Sim O polN (.pi_terminates P env f ps) q' := by
   obtain ⟨tys, v1⟩ := env
   cases q' <;> try exact h.elim
   rename_i P' env' g qs
   obtain ⟨tys', v2⟩ := env'
   obtain ⟨rfl, rfl, hf, hps⟩ := h
-  have H : ∀ r r', QE r r' → Imp (d == polN r) (qa r) (qa r') :=
-    fun r r' h => Imp.of_eq (hqa r r' h)
+  intro d qa qa' HG H
   obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
   cases ft <;> simp only [Oracle.rhsWith]
   · exact Imp.refl _ _
   · refine Imp.all (fun vs => ⟨vs, ?_⟩) (fun vs => ⟨vs, ?_⟩) <;>
-      exact Imp.or (Imp.not (Hn H rfl ⟨rfl, rfl, values_refl' vs, hps⟩)) (imp_returns hV hqa hf vs)
+      exact Imp.or (Imp.not (Hn H rfl ⟨rfl, rfl, values_refl' vs, hps⟩)) (imp_returns hV HG hf vs)
 
 theorem band_dec2 {p q : Prop} {b : Bool} :
     (!(decide p && decide q) || b) = true ↔ (p → q → b = true) := by
   by_cases hp : p <;> by_cases hq : q <;> simp [hp, hq]
 
 theorem sim_pi_has_type (hV : RespectsValues O) {P : Program} {env : Env} {f : Value}
-    {ps : List Param} {to : Ty} {q' : Question} (h : QE (.pi_has_type P env f ps to) q') {qa : Question → Bool}
-    (hqa : ∀ r r', QE r r' → qa r = qa r') (d : Bool) :
-    Imp d (O.rhsWith qa (.pi_has_type P env f ps to)) (O.rhsWith qa q') := by
+    {ps : List Param} {to : Ty} {q' : Question} (h : QE (.pi_has_type P env f ps to) q') :
+    Sim O polN (.pi_has_type P env f ps to) q' := by
   obtain ⟨tys, v1⟩ := env
   cases q' <;> try exact h.elim
   rename_i P' env' g qs to'
   obtain ⟨tys', v2⟩ := env'
   obtain ⟨rfl, rfl, hf, rho, hg⟩ := h
-  have H : ∀ r r', QE r r' → Imp (d == polN r) (qa r) (qa r') :=
-    fun r r' h => Imp.of_eq (hqa r r' h)
+  intro d qa qa' HG H
   simp only [Oracle.rhsWith, env_types, env_vars]
   have hg' := G.join_iff.mp hg
   obtain ⟨xs, hxs, hrx⟩ := hg'.1
@@ -152,12 +144,12 @@ theorem sim_pi_has_type (hV : RespectsValues O) {P : Program} {env : Env} {f : V
             qa (.has_type P (.Env tys v1) r (erase to))) &&
           ((!qa (.params_have_types P (.Env tys v1) vs ps)) ||
             qa (.has_type P (.Env tys (append_env bs v1)) r to))))
-        (((!qa (.have_shapes P (.Env tys v2) vs (erase_params qs))) ||
-            qa (.has_shape P (.Env tys v2) r' (erase to'))) &&
-          (((!qa (.have_types P (.Env tys v2) vs (erase_params qs))) ||
-            qa (.has_type P (.Env tys v2) r' (erase to'))) &&
-          ((!qa (.params_have_types P (.Env tys v2) vs qs)) ||
-            qa (.has_type P (.Env tys (append_env bs' v2)) r' to')))) := by
+        (((!qa' (.have_shapes P (.Env tys v2) vs (erase_params qs))) ||
+            qa' (.has_shape P (.Env tys v2) r' (erase to'))) &&
+          (((!qa' (.have_types P (.Env tys v2) vs (erase_params qs))) ||
+            qa' (.has_type P (.Env tys v2) r' (erase to'))) &&
+          ((!qa' (.params_have_types P (.Env tys v2) vs qs)) ||
+            qa' (.has_type P (.Env tys (append_env bs' v2)) r' to')))) := by
     intro vs r r' bs bs' hrr hb1 hb2
     exact Imp.and
       (Imp.or
@@ -184,13 +176,13 @@ theorem sim_pi_has_type (hV : RespectsValues O) {P : Program} {env : Env} {f : V
     rw [band_dec2]
     intro hb2 hr'
     obtain ⟨bs, hb1⟩ := (binds vs).mpr ⟨bs', hb2⟩
-    obtain ⟨r, hr, hrr⟩ := apply_bw hV (guard_resp_bw hqa) fuel hf (values_refl' vs) hr'
+    obtain ⟨r, hr, hrr⟩ := apply_bw hV HG.bw fuel hf (values_refl' vs) hr'
     exact (core vs r r' bs bs' hrr hb1 hb2).fw (band_dec2.mp (hall vs fuel r bs) hb1 hr)
   · rintro rfl hall vs fuel r bs
     rw [band_dec2]
     intro hb1 hr
     obtain ⟨bs', hb2⟩ := (binds vs).mp ⟨bs, hb1⟩
-    obtain ⟨r', hr', hrr⟩ := apply_fw hV (guard_resp hqa) fuel hf (values_refl' vs) hr
+    obtain ⟨r', hr', hrr⟩ := apply_fw hV HG.fw fuel hf (values_refl' vs) hr
     exact (core vs r r' bs bs' hrr hb1 hb2).bw (band_dec2.mp (hall vs fuel r' bs') hb2 hr')
 
 end
