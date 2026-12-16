@@ -25,37 +25,71 @@ open Stainless.Semantics
 
 variable {O : Oracle}
 
-/-- The definitions of equivalent questions keep the order of the answers. -/
-theorem sim_all (hO : O.Sound) (hV : RespectsValues O) (q q' : Question) (h : QE q q') :
-    ∃ pol, Sim O pol q q' := by
-  cases q
-  case has_type => exact ⟨_, sim_has_type hO hV h⟩
-  case holds => exact ⟨_, sim_holds hV h⟩
-  case invariant_holds => exact ⟨_, sim_invariant hV h⟩
-  case function_has_type => exact ⟨_, sim_function_has_type hV h⟩
-  case pi_has_type => exact ⟨_, sim_pi_has_type hV h⟩
-  case function_terminates => exact ⟨_, sim_function_terminates hV h⟩
-  case pi_terminates => exact ⟨_, sim_pi_terminates hV h⟩
-  case sigma_has_type => exact ⟨_, sim_sigma h⟩
-  case have_types => exact ⟨_, sim_have_types h⟩
-  case params_have_types => exact ⟨_, sim_params h⟩
-  case all_have_type => exact ⟨_, sim_all_have_type h⟩
-  case bag_has_type => exact ⟨_, sim_bag h⟩
-  case map_has_type => exact ⟨_, sim_map h⟩
-  case prop_holds => exact ⟨_, sim_prop_holds hV h⟩
-  case prop_fails => exact ⟨_, sim_prop_fails hV h⟩
-  case fails => exact ⟨_, sim_fails hV h⟩
-  case ext_equal => exact ⟨_, sim_ext_equal hO hV h⟩
-  case has_shape => exact ⟨_, sim_has_shape hO hV h⟩
-  case function_has_shape => exact ⟨_, sim_function_has_shape hV h⟩
-  case have_shapes => exact ⟨_, sim_have_shapes h⟩
-  case all_have_shape => exact ⟨_, sim_all_have_shape h⟩
-  case bag_has_shape => exact ⟨_, sim_bag_shape h⟩
-  case map_has_shape => exact ⟨_, sim_map_shape h⟩
+theorem sim_assumption_holds {P : Program} {env : Env} {p : Expr} {q' : Question}
+    (h : QE (.assumption_holds P env p) q') (qa : Question → Bool) (d : Bool) :
+    Imp d (O.rhsWith qa (.assumption_holds P env p)) (O.rhsWith qa q') := by
+  cases q' <;> try exact h.elim
+  rename_i P' env' p'
+  obtain ⟨rfl, hc⟩ := h
+  simp only [Oracle.rhsWith]
+  refine Imp.of_eq (decide_eq_decide.2 ⟨?_, ?_⟩)
+  · rintro ⟨vs, env2, q, fuel, v, hh⟩
+    rw [Bool.and_eq_true] at hh
+    obtain ⟨ws, hw⟩ := hc.symm.trans ⟨vs, hh.1⟩
+    exact ⟨ws, env2, q, fuel, v, by rw [Bool.and_eq_true]; exact ⟨hw, hh.2⟩⟩
+  · rintro ⟨vs, env2, q, fuel, v, hh⟩
+    rw [Bool.and_eq_true] at hh
+    obtain ⟨ws, hw⟩ := hc.trans ⟨vs, hh.1⟩
+    exact ⟨ws, env2, q, fuel, v, by rw [Bool.and_eq_true]; exact ⟨hw, hh.2⟩⟩
 
-/-- What the semantics determines of a question, it determines of every equivalent one. -/
-theorem det_respects (hO : O.Sound) (hV : RespectsValues O) {q q' : Question} {β : Bool}
-    (h : O.Det q β) (hq : QE q q') : O.Det q' β :=
-  det_of_sim (sim_all hO hV) h q' hq
+theorem sim_assumption_fails {P : Program} {env : Env} {p : Expr} {q' : Question}
+    (h : QE (.assumption_fails P env p) q') (qa : Question → Bool) (d : Bool) :
+    Imp d (O.rhsWith qa (.assumption_fails P env p)) (O.rhsWith qa q') := by
+  cases q' <;> try exact h.elim
+  rename_i P' env' p'
+  obtain ⟨rfl, hc⟩ := h
+  simp only [Oracle.rhsWith]
+  refine Imp.of_eq (decide_eq_decide.2 ⟨?_, ?_⟩)
+  · rintro ⟨vs, env2, q, fuel, v, hh⟩
+    rw [Bool.and_eq_true] at hh
+    obtain ⟨ws, hw⟩ := hc.symm.trans ⟨vs, hh.1⟩
+    exact ⟨ws, env2, q, fuel, v, by rw [Bool.and_eq_true]; exact ⟨hw, hh.2⟩⟩
+  · rintro ⟨vs, env2, q, fuel, v, hh⟩
+    rw [Bool.and_eq_true] at hh
+    obtain ⟨ws, hw⟩ := hc.trans ⟨vs, hh.1⟩
+    exact ⟨ws, env2, q, fuel, v, by rw [Bool.and_eq_true]; exact ⟨hw, hh.2⟩⟩
+
+/-- With answers that answer equivalent questions alike, equivalent questions have the same
+definitions. -/
+theorem rhs_resp (hO : O.Sound) (hV : RespectsValues O) (q q' : Question) (h : QE q q')
+    {qa : Question → Bool} (hqa : ∀ r r', QE r r' → qa r = qa r') :
+    O.rhsWith qa q = O.rhsWith qa q' := by
+  refine eq_of_imp fun d => ?_
+  cases q
+  case has_type => exact (sim_has_type hO hV h).resp hqa d
+  case holds => exact (sim_holds hV h).resp hqa d
+  case invariant_holds => exact (sim_invariant hV h).resp hqa d
+  case function_has_type => exact sim_function_has_type hV h hqa d
+  case pi_has_type => exact sim_pi_has_type hV h hqa d
+  case function_terminates => exact sim_function_terminates hV h hqa d
+  case pi_terminates => exact sim_pi_terminates hV h hqa d
+  case sigma_has_type => exact (sim_sigma h).resp hqa d
+  case have_types => exact (sim_have_types h).resp hqa d
+  case params_have_types => exact (sim_params h).resp hqa d
+  case all_have_type => exact (sim_all_have_type h).resp hqa d
+  case bag_has_type => exact (sim_bag h).resp hqa d
+  case map_has_type => exact (sim_map h).resp hqa d
+  case prop_holds => exact sim_prop_holds hV h hqa d
+  case prop_fails => exact sim_prop_fails hV h hqa d
+  case fails => exact (sim_fails hV h).resp hqa d
+  case ext_equal => exact sim_ext_equal hO hV h hqa d
+  case has_shape => exact (sim_has_shape hO hV h).resp hqa d
+  case function_has_shape => exact sim_function_has_shape hV h hqa d
+  case have_shapes => exact (sim_have_shapes h).resp hqa d
+  case all_have_shape => exact (sim_all_have_shape h).resp hqa d
+  case bag_has_shape => exact (sim_bag_shape h).resp hqa d
+  case map_has_shape => exact (sim_map_shape h).resp hqa d
+  case assumption_holds => exact sim_assumption_holds h qa d
+  case assumption_fails => exact sim_assumption_fails h qa d
 
 end Stainless.Equivalent

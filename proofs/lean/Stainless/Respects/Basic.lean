@@ -248,6 +248,25 @@ theorem eval_bw (hV : RespectsValues O) {qa qa' : Question → Bool} (H : GuardB
   obtain ⟨v, hv, hvw⟩ := hrr.ok_r h1
   exact ⟨v, eval_with_guard_mono H.fw.down.1 H.fw.down.2 hv, hvw⟩
 
+/-- Answers that answer the assumptions of a class alike are their class-wide answers on the
+assumptions. -/
+theorem GuardFw.agree {qa : Question → Bool} (H : GuardFw qa qa) : AgreeGuard qa (classAns qa) :=
+  have key : ∀ x y : Bool, (x = true → y = true) → (y = true → x = true) → x = y := by decide
+  ⟨fun P env p => key _ _ (H.up.1 P env p) (H.down.1 P env p),
+    fun P env p => key _ _ (H.up.2 P env p) (H.down.2 P env p)⟩
+
+/-- Guarded evaluation of two expressions that match, in environments that give equivalent values
+to the variables that the match pairs, with answers that answer the assumptions of a class alike,
+gives equivalent results. -/
+theorem eval_rr_resp (hV : RespectsValues O) {qa : Question → Bool} (H : GuardFw qa qa)
+    (n : Int) {e f : Expr} {rho : List IdPair} {v1 v2 : List Binding} (tys : List TypeBinding)
+    (h : G rho v1 v2 (pair_expr rho e f)) :
+    RR EV (eval_with O qa P true n (.Env tys v1) e) (eval_with O qa P true n (.Env tys v2) f) := by
+  have hrr := eval_respects_k (P := P) (gd := true) (classAns_respects hV qa) _ n (Nat.le_refl _)
+    e f rho v1 v2 tys h
+  rw [eval_withAnswers_eq, eval_withAnswers_eq] at hrr
+  rwa [eval_with_congr (fun _ => H.agree), eval_with_congr (fun _ => H.agree)]
+
 theorem apply_fw (hV : RespectsValues O) {qa qa' : Question → Bool} (H : GuardFw qa qa')
     (n : Int) {f g : Value} {vs ws : List Value} (hf : EV f g) (hvs : EVs vs ws) {v : Value}
     (hv : apply_with O qa P true n f vs = .Ok v) :

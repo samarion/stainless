@@ -88,6 +88,27 @@ theorem gbw {qa qa' : Question → Bool} {pol : Question → Bool}
       simp at this
       exact this h⟩
 
+/-- Answers that answer equivalent questions alike answer the assumptions of a class alike. -/
+theorem guard_resp {qa : Question → Bool} (hqa : ∀ r r', QE r r' → qa r = qa r') : GuardFw qa qa :=
+  ⟨fun P env p env2 q hc h => (hqa (.assumption_holds P env p) (.assumption_holds P env2 q)
+      ⟨rfl, hc⟩) ▸ h,
+    fun P env p env2 q hc h => (hqa (.assumption_fails P env p) (.assumption_fails P env2 q)
+      ⟨rfl, hc⟩) ▸ h⟩
+
+theorem guard_resp_bw {qa : Question → Bool} (hqa : ∀ r r', QE r r' → qa r = qa r') :
+    GuardBw qa qa :=
+  ⟨fun P env p env2 q hc h => (hqa (.assumption_holds P env p) (.assumption_holds P env2 q)
+      ⟨rfl, hc⟩).symm ▸ h,
+    fun P env p env2 q hc h => (hqa (.assumption_fails P env p) (.assumption_fails P env2 q)
+      ⟨rfl, hc⟩).symm ▸ h⟩
+
+/-- An order of the answers keeps the definitions of equivalent questions in an order; so
+answers that answer equivalent questions alike keep them equal. -/
+theorem Sim.resp {pol : Question → Bool} {q q' : Question} (h : Sim O pol q q')
+    {qa : Question → Bool} (hqa : ∀ r r', QE r r' → qa r = qa r') (d : Bool) :
+    Imp d (O.rhsWith qa q) (O.rhsWith qa q') :=
+  h d qa qa fun r r' hr => Imp.of_eq (hqa r r' hr)
+
 theorem Hpos {d : Bool} {qa qa' : Question → Bool}
     (H : ∀ r r', QE r r' → Imp (d == pos r) (qa r) (qa' r')) {r r' : Question} (h : QE r r') :
     Imp d (qa r) (qa' r') := by

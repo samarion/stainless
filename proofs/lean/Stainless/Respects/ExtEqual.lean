@@ -56,12 +56,16 @@ theorem not_closure {b b' : Value} (h : EV b b') (hn : ∀ ps e env, b ≠ .Clos
 theorem band_not {p q : Prop} : (!(decide p) && !(decide q)) = true ↔ ¬ p ∧ ¬ q := by
   by_cases hp : p <;> by_cases hq : q <;> simp [hp, hq]
 
-theorem sim_ext_equal (hO : O.Sound) (hV : RespectsValues O) {P : Program} {a b : Value} {q' : Question}
-    (h : QE (.ext_equal P a b) q') : Sim O polN (.ext_equal P a b) q' := by
+theorem sim_ext_equal (hO : O.Sound) (hV : RespectsValues O) {P : Program} {a b : Value}
+    {q' : Question}
+    (h : QE (.ext_equal P a b) q') {qa : Question → Bool}
+    (hqa : ∀ r r', QE r r' → qa r = qa r') (d : Bool) :
+    Imp d (O.rhsWith qa (.ext_equal P a b)) (O.rhsWith qa q') := by
   cases q' <;> try exact h.elim
   rename_i P' a' b'
   obtain ⟨rfl, ha, hb⟩ := h
-  intro d qa qa' H
+  have H : ∀ r r', QE r r' → Imp (d == polN r) (qa r) (qa r') :=
+    fun r r' h => Imp.of_eq (hqa r r' h)
   have ha0 := ha
   have hb0 := hb
   cases a
@@ -116,29 +120,29 @@ theorem sim_ext_equal (hO : O.Sound) (hV : RespectsValues O) {P : Program} {a b 
              · rintro - h fuel x'
                rw [band_not]
                refine ⟨fun hx => ?_, fun hx => ?_⟩
-               · obtain ⟨x, hx1, -⟩ := apply_bw hV (gbw H) fuel ha0 (values_refl' vs) hx
+               · obtain ⟨x, hx1, -⟩ := apply_bw hV (guard_resp_bw hqa) fuel ha0 (values_refl' vs) hx
                  exact (band_not.mp (h fuel x)).1 hx1
-               · obtain ⟨x, hx1, -⟩ := apply_bw hV (gbw H) fuel hb0 (values_refl' vs) hx
+               · obtain ⟨x, hx1, -⟩ := apply_bw hV (guard_resp_bw hqa) fuel hb0 (values_refl' vs) hx
                  exact (band_not.mp (h fuel x)).2 hx1
              · rintro - h fuel x
                rw [band_not]
                refine ⟨fun hx => ?_, fun hx => ?_⟩
-               · obtain ⟨x', hx1, -⟩ := apply_fw hV (gfw H) fuel ha0 (values_refl' vs) hx
+               · obtain ⟨x', hx1, -⟩ := apply_fw hV (guard_resp hqa) fuel ha0 (values_refl' vs) hx
                  exact (band_not.mp (h fuel x')).1 hx1
-               · obtain ⟨x', hx1, -⟩ := apply_fw hV (gfw H) fuel hb0 (values_refl' vs) hx
+               · obtain ⟨x', hx1, -⟩ := apply_fw hV (guard_resp hqa) fuel hb0 (values_refl' vs) hx
                  exact (band_not.mp (h fuel x')).2 hx1)
           | (refine Imp.dec ?_ ?_
              · rintro rfl ⟨fuel, x, y, hh⟩
                obtain ⟨hxy, hh⟩ := band_dec'.mp hh
-               obtain ⟨x', hx', hxx⟩ := apply_fw hV (gfw H) fuel ha0 (values_refl' vs) hxy.1
-               obtain ⟨y', hy', hyy⟩ := apply_fw hV (gfw H) fuel hb0 (values_refl' vs) hxy.2
+               obtain ⟨x', hx', hxx⟩ := apply_fw hV (guard_resp hqa) fuel ha0 (values_refl' vs) hxy.1
+               obtain ⟨y', hy', hyy⟩ := apply_fw hV (guard_resp hqa) fuel hb0 (values_refl' vs) hxy.2
                exact ⟨fuel, x', y', band_dec'.mpr ⟨⟨hx', hy'⟩,
                  (Hp H (r := .ext_equal _ x y) (r' := .ext_equal _ x' y') rfl
                    ⟨rfl, hxx, hyy⟩).fw hh⟩⟩
              · rintro rfl ⟨fuel, x', y', hh⟩
                obtain ⟨hxy, hh⟩ := band_dec'.mp hh
-               obtain ⟨x, hx, hxx⟩ := apply_bw hV (gbw H) fuel ha0 (values_refl' vs) hxy.1
-               obtain ⟨y, hy, hyy⟩ := apply_bw hV (gbw H) fuel hb0 (values_refl' vs) hxy.2
+               obtain ⟨x, hx, hxx⟩ := apply_bw hV (guard_resp_bw hqa) fuel ha0 (values_refl' vs) hxy.1
+               obtain ⟨y, hy, hyy⟩ := apply_bw hV (guard_resp_bw hqa) fuel hb0 (values_refl' vs) hxy.2
                exact ⟨fuel, x, y, band_dec'.mpr ⟨⟨hx, hy⟩,
                  (Hp H (r := .ext_equal _ x y) (r' := .ext_equal _ x' y') rfl
                    ⟨rfl, hxx, hyy⟩).bw hh⟩⟩)

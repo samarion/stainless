@@ -45,19 +45,19 @@ theorem sim_has_shape (hO : O.Sound) (hV : RespectsValues O) {P : Program} {env 
   case SetType a =>
     apply eqv_elim _ _ hv
     case set =>
-      intro _ xs ys hxs; simp only [Oracle.rhsWith]
+      intro _ _ xs ys _ hxs; simp only [Oracle.rhsWith]
       exact Imp.and (Hpos H ⟨rfl, rfl, hxs, rfl⟩) (imp_distinct hV hxs)
     all_goals other_shapes
   case BagType a =>
     apply eqv_elim _ _ hv
     case bag =>
-      intro _ xs ys hxs; simp only [Oracle.rhsWith]
+      intro _ _ xs ys _ hxs; simp only [Oracle.rhsWith]
       exact Imp.and (Hpos H ⟨rfl, rfl, hxs, rfl⟩) (imp_distinct hV (bag_elems_ev hxs))
     all_goals other_shapes
   case MapType a b =>
     apply eqv_elim _ _ hv
     case map =>
-      intro _ _ xs ys x y hxs hxy; simp only [Oracle.rhsWith]
+      intro _ _ _ _ xs ys x y _ _ hxs hxy; simp only [Oracle.rhsWith]
       exact Imp.and (Hpos H ⟨rfl, rfl, hxy, rfl⟩)
         (Imp.and (Hpos H ⟨rfl, rfl, hxs, rfl, rfl⟩) (imp_distinct hV (map_keys_ev hxs)))
     all_goals other_shapes
@@ -116,18 +116,20 @@ theorem sim_has_shape (hO : O.Sound) (hV : RespectsValues O) {P : Program} {env 
 
 theorem sim_function_has_shape (hV : RespectsValues O) {P : Program} {env : Env} {f : Value}
     {from_ : List Ty} {to : Ty} {q' : Question}
-    (h : QE (.function_has_shape P env f from_ to) q') :
-    Sim O polS (.function_has_shape P env f from_ to) q' := by
+    (h : QE (.function_has_shape P env f from_ to) q') {qa : Question → Bool}
+    (hqa : ∀ r r', QE r r' → qa r = qa r') (d : Bool) :
+    Imp d (O.rhsWith qa (.function_has_shape P env f from_ to)) (O.rhsWith qa q') := by
   obtain ⟨tys, v1⟩ := env
   cases q' <;> try exact h.elim
   rename_i P' env' g from' to'
   obtain ⟨tys', v2⟩ := env'
   obtain ⟨rfl, rfl, hf, rfl, rfl⟩ := h
-  intro d qa qa' H
+  have H : ∀ r r', QE r r' → Imp (d == polS r) (qa r) (qa r') :=
+    fun r r' h => Imp.of_eq (hqa r r' h)
   simp only [Oracle.rhsWith]
   refine Imp.all3
-    (fun vs fuel r hr => apply_fw hV (gfw H) fuel hf (values_refl' vs) hr)
-    (fun vs fuel r' hr => apply_bw hV (gbw H) fuel hf (values_refl' vs) hr)
+    (fun vs fuel r hr => apply_fw hV (guard_resp hqa) fuel hf (values_refl' vs) hr)
+    (fun vs fuel r' hr => apply_bw hV (guard_resp_bw hqa) fuel hf (values_refl' vs) hr)
     (fun vs fuel r r' hrr => ?_)
   exact Imp.or (Imp.not (Hn H rfl ⟨rfl, rfl, values_refl' vs, rfl⟩))
     (Hp H rfl ⟨rfl, rfl, hrr, rfl⟩)
