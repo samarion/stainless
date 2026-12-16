@@ -109,8 +109,8 @@ theorem argsHaveTypes_replicate {env : Env} {t : Ty} : ∀ {vs : List Value} {n 
       · exact argsHaveTypes_replicate h2 v hv
 
 theorem eval_list_cons_ok {m : Int} {env : Env} {e : Expr} {es : List Expr} {vs : List Value}
-    (h : eval_list O P m env (e :: es) = .Ok vs) :
-    ∃ v vs', vs = v :: vs' ∧ eval O P m env e = .Ok v ∧ eval_list O P m env es = .Ok vs' := by
+    (h : eval_list O.low P true m env (e :: es) = .Ok vs) :
+    ∃ v vs', vs = v :: vs' ∧ eval O.low P true m env e = .Ok v ∧ eval_list O.low P true m env es = .Ok vs' := by
   rw [eval_list] at h
   split at h
   · split at h
@@ -123,8 +123,8 @@ def entryExpr : ArrayEntry → Expr
   | .ArrayEntry _ e => e
 
 theorem eval_entries_ok {m : Int} {env : Env} : ∀ {es : List ArrayEntry} {vs : List Value},
-    eval_list O P m env (es.map entryExpr) = .Ok vs →
-    ∃ evs, eval_entries O P m env es = .Ok evs ∧
+    eval_list O.low P true m env (es.map entryExpr) = .Ok vs →
+    ∃ evs, eval_entries O.low P true m env es = .Ok evs ∧
       ∀ j v, ArrayEntryValue.ArrayEntryValue j v ∈ evs → v ∈ vs
   | [], vs, h => by
     rw [List.map_nil, eval_list] at h

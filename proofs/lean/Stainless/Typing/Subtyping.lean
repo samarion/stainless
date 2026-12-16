@@ -226,14 +226,14 @@ theorem subtype_pi {env : Env} {ps1 ps2 : List Param} {to1 to2 : Ty}
 value of the result type, both at the erased types and at the given ones. -/
 def FunPartial (O : Oracle) (P : Program) (env : Env) (f : Value) (from_ : List Ty) (to : Ty) :
     Prop :=
-  ∀ vs fuel r, apply O P fuel f vs = .Ok r →
+  ∀ vs fuel r, apply O.low P true fuel f vs = .Ok r →
     (MayHaveShapes O P env vs (erase_all from_) → HasShape O P env r (erase to)) ∧
     (MayHaveTypes O P env vs (erase_all from_) → HasType O P env r (erase to)) ∧
     (MayHaveTypes O P env vs from_ → HasType O P env r to)
 
 /-- The closure `f` returns on all values that may have the parameter types. -/
 def FunTerminates (O : Oracle) (P : Program) (env : Env) (f : Value) (from_ : List Ty) : Prop :=
-  ∀ vs, MayHaveTypes O P env vs from_ → ∃ fuel r, apply O P fuel f vs = .Ok r
+  ∀ vs, MayHaveTypes O P env vs from_ → ∃ fuel r, apply O.low P true fuel f vs = .Ok r
 
 theorem funPartial_iff {env : Env} {f : Value} {from_ : List Ty} {to : Ty} :
     O.Det (.function_has_type P env f from_ to) true ↔ FunPartial O P env f from_ to := by
@@ -258,7 +258,7 @@ theorem funPartial_iff {env : Env} {f : Value} {from_ : List Ty} {to : Ty} :
     refine Oracle.Det.step fun qa hqa => ?_
     simp only [Oracle.rhsWith, decide_eq_true_eq]
     intro vs fuel r
-    by_cases h2 : apply O P fuel f vs = .Ok r <;> simp [h2]
+    by_cases h2 : apply O.low P true fuel f vs = .Ok r <;> simp [h2]
     obtain ⟨hs, ha, hb⟩ := h vs fuel r h2
     refine ⟨?_, ?_, ?_⟩
     · by_cases hd : O.Det (.have_shapes P env vs (erase_all from_)) false
@@ -362,7 +362,7 @@ theorem holds_false (hO : O.Sound) {env : Env} {p : Expr}
   refine Oracle.Det.step fun qa hqa => ?_
   simp only [Oracle.rhsWith, decide_eq_false_iff_not, not_exists, not_and, Bool.not_eq_true]
   intro fuel v
-  by_cases hv : eval O P fuel env p = .Ok v
+  by_cases hv : eval O.low P true fuel env p = .Ok v
   · rw [Evals.unique hO ⟨fuel, hv⟩ h]; simp [value_holds_with]
   · simp [hv]
 
@@ -440,7 +440,7 @@ theorem Ground.typedShape {A : Ty} (h : Ground A) : TypedShape O P A := by
       refine Oracle.Det.step fun qa hqa => ?_
       simp only [Oracle.rhsWith, decide_eq_true_eq]
       intro vs fuel r
-      by_cases hr : apply O P fuel (.ClosureV params body cenv) vs = .Ok r <;> simp [hr]
+      by_cases hr : apply O.low P true fuel (.ClosureV params body cenv) vs = .Ok r <;> simp [hr]
       by_cases hd : O.Det (.have_shapes P env vs [A]) false
       · simp [hqa _ _ hd]
       · have := (hpart vs fuel r hr).1 (by simp only [erase_all, hA.erase]; exact hd)

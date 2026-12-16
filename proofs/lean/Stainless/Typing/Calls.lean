@@ -78,7 +78,7 @@ def SigSound (O : Oracle) (P : Program) (S : Sig) : Prop :=
   ∀ f s, S f = some s → s.params.length = s.types.length ∧ ∀ tps tenv vs,
     ArgsHaveTypes O P (.Env (bind_types s.tparams tps tenv) []) vs s.types →
     (∀ bs, bind_all s.params vs = .Ok bs → s.pre (.Env (bind_types s.tparams tps tenv) bs)) →
-      ∃ bs r, bind_all s.params vs = .Ok bs ∧ (∃ fuel, call O P fuel f tps tenv vs = .Ok r) ∧
+      ∃ bs r, bind_all s.params vs = .Ok bs ∧ (∃ fuel, call O.low P true fuel f tps tenv vs = .Ok r) ∧
         HasType O P (.Env (bind_types s.tparams tps tenv) bs) r s.result
 
 theorem sigSound_empty {O : Oracle} {P : Program} : SigSound O P Sig.empty :=
@@ -94,7 +94,7 @@ def SigSoundIn (O : Oracle) (P : Program) (S : Sig) (I : Env → Prop)
     (∀ bs, bind_all s.params vs = .Ok bs →
       s.pre (.Env (bind_types s.tparams tps (env_types env)) bs)) →
       ∃ bs r, bind_all s.params vs = .Ok bs ∧
-        (∃ fuel, call O P fuel f tps (env_types env) vs = .Ok r) ∧
+        (∃ fuel, call O.low P true fuel f tps (env_types env) vs = .Ok r) ∧
         HasType O P (.Env (bind_types s.tparams tps (env_types env)) bs) r s.result
 
 theorem SigSound.in {O : Oracle} {P : Program} {S : Sig} (h : SigSound O P S)
@@ -187,7 +187,7 @@ theorem reduces_args (hO : O.Sound) {env : Env} : ∀ {args : List Expr} {As : L
 /-- A call evaluates to what the function returns on the values of the arguments. -/
 theorem evals_call (hO : O.Sound) {env : Env} {f : Id} {tps : List Ty} {args : List Expr}
     {vs : List Value} {r : Value} (hargs : EvalsList O P env args vs)
-    (hk : ∃ fuel, call O P fuel f tps (env_types env) vs = .Ok r) :
+    (hk : ∃ fuel, call O.low P true fuel f tps (env_types env) vs = .Ok r) :
     Evals O P env (.FunctionInvocation f tps args) r := by
   obtain ⟨k, hk⟩ := hk
   obtain ⟨n, hn⟩ := hargs
@@ -227,7 +227,7 @@ theorem call_of_reduces (hO : O.Sound) {f : Id} {tparams params : List Id} {body
     (hdef : Defines P f tparams params body) {vs : List Value} {bs : List Binding}
     (hbs : bind_all params vs = .Ok bs) (tps : List Ty) (tenv : List TypeBinding)
     (hb : Reduces O P (.Env (bind_types tparams tps tenv) bs) body B) :
-    ∃ bs r, bind_all params vs = .Ok bs ∧ (∃ fuel, call O P fuel f tps tenv vs = .Ok r) ∧
+    ∃ bs r, bind_all params vs = .Ok bs ∧ (∃ fuel, call O.low P true fuel f tps tenv vs = .Ok r) ∧
       HasType O P (.Env (bind_types tparams tps tenv) bs) r B := by
   obtain ⟨r, hr, ht⟩ := hb
   exact ⟨bs, r, hbs, call_of_body hO hdef hbs hr, ht⟩

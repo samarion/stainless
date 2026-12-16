@@ -29,7 +29,7 @@ def SortDef (P : Program) (s : Id) (tparams : List Id) (inv : Option Id) : Prop 
 /-- The invariant `f` holds of `v`: its call returns `true`, or a proposition that holds. -/
 def InvariantHolds (O : Oracle) (P : Program) (f : Id) (args : List Ty)
     (tenv : List TypeBinding) (v : Value) : Prop :=
-  ∃ r, (∃ fuel, call O P fuel f args tenv [v] = .Ok r) ∧ ValueHolds O P r
+  ∃ r, (∃ fuel, call O.low P true fuel f args tenv [v] = .Ok r) ∧ ValueHolds O P r
 
 section
 variable {O : Oracle} {P : Program}
@@ -38,14 +38,15 @@ theorem invariantHolds_iff {f : Id} {args : List Ty} {tenv : List TypeBinding} {
     O.Det (.invariant_holds P f args tenv v) true ↔ InvariantHolds O P f args tenv v := by
   constructor
   · intro h
-    have := h.rhs Oracle.consistent_detAnswer
+    have := h.rhs (Oracle.consistent_fill fun _ => false)
     simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true] at this
     obtain ⟨fuel, r, hr, hh⟩ := this
-    exact ⟨r, ⟨fuel, hr⟩, valueHolds_of_with hh⟩
+    exact ⟨r, ⟨fuel, by rw [call_low]; exact hr⟩, valueHolds_of_fill hh⟩
   · rintro ⟨r, ⟨fuel, hr⟩, hh⟩
     refine Oracle.Det.step fun qa hqa => ?_
     simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true]
-    exact ⟨fuel, r, hr, hh.with hqa⟩
+    rw [call_low] at hr
+    exact ⟨fuel, r, call_with_ok_mono (Oracle.Consistent.above_fill hqa) hr, hh.with hqa⟩
 
 /-- The values of an ADT type. -/
 theorem hasType_adt {env : Env} {v : Value} {s : Id} {args : List Ty} :
@@ -115,14 +116,14 @@ theorem reduces_adt (hO : O.Sound) {env : Env} {c s : Id} {tps : List Ty} {args 
   | none =>
     refine ⟨n, ?_⟩
     rw [eval, hn]
-    simp only [construct, hc, hs, adtValue]
+    simp only [construct, hc, hs, adtValue, Oracle.low_resolve_all]
   | some f =>
     obtain ⟨r, ⟨k, hk⟩, hh⟩ := hinv f rfl
     refine ⟨max n k, ?_⟩
     rw [eval, eval_list_mono hO (by omega) hn]
-    have hk' := (call_mono_all hO (Int.le_max_right n k) f tps (env_types env) _).ok hk
+    have hk' := (call_mono_all hO.low (Int.le_max_right n k) f tps (env_types env) _).ok hk
     simp only [adtValue] at hk'
-    simp only [construct, hc, hs, hk', adtValue]
+    simp only [construct, hc, hs, Oracle.low_resolve_all, hk', adtValue]
     cases r <;> simp only [ValueHolds] at hh <;> try cases hh
     all_goals rfl
 

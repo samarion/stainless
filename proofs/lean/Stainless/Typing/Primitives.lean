@@ -21,19 +21,19 @@ variable (O : Oracle) (P : Program)
 
 /-- The expression `mk a` evaluates `a`, and then computes its value from `a`'s by `g`. -/
 def UnStrict (mk : Expr → Expr) (g : Int → Value → Result Value) : Prop :=
-  ∀ fuel env a v, eval O P fuel env a = .Ok v → eval O P fuel env (mk a) = g fuel v
+  ∀ fuel env a v, eval O.low P true fuel env a = .Ok v → eval O.low P true fuel env (mk a) = g fuel v
 
 /-- The expression `mk a b` evaluates `a` and `b`, and then computes its value from theirs. -/
 def BinStrict (mk : Expr → Expr → Expr) (g : Int → Value → Value → Result Value) : Prop :=
-  ∀ fuel env a b v w, eval O P fuel env a = .Ok v → eval O P fuel env b = .Ok w →
-    eval O P fuel env (mk a b) = g fuel v w
+  ∀ fuel env a b v w, eval O.low P true fuel env a = .Ok v → eval O.low P true fuel env b = .Ok w →
+    eval O.low P true fuel env (mk a b) = g fuel v w
 
 /-- The expression `mk a b c` evaluates `a`, `b` and `c`, and then computes its value from
 theirs. -/
 def TernStrict (mk : Expr → Expr → Expr → Expr)
     (g : Int → Value → Value → Value → Result Value) : Prop :=
-  ∀ fuel env a b c u v w, eval O P fuel env a = .Ok u → eval O P fuel env b = .Ok v →
-    eval O P fuel env c = .Ok w → eval O P fuel env (mk a b c) = g fuel u v w
+  ∀ fuel env a b c u v w, eval O.low P true fuel env a = .Ok u → eval O.low P true fuel env b = .Ok v →
+    eval O.low P true fuel env c = .Ok w → eval O.low P true fuel env (mk a b c) = g fuel u v w
 
 /-- `g` eventually returns `r`, at every fuel from some fuel on. -/
 def Eventually (g : Int → Result Value) (r : Value) : Prop := ∃ n, ∀ m, n ≤ m → g m = .Ok r

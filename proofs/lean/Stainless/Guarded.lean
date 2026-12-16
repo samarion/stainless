@@ -957,6 +957,12 @@ theorem eval_with_ok_mono {O : Oracle} {qa qa' : Question → Bool} {P : Program
     (h : eval_with O qa P g n env e = .Ok v) : eval_with O qa' P g n env e = .Ok v :=
   eval_with_mono_k hm _ n (Nat.le_refl _) env e v h
 
+theorem call_with_ok_mono {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool}
+    (hm : ∀ q, qa q = true → qa' q = true) {n : Int} {f : Id} {tps : List Ty}
+    {tenv : List TypeBinding} {vs : List Value} {v : Value}
+    (h : call_with O qa P g n f tps tenv vs = .Ok v) : call_with O qa' P g n f tps tenv vs = .Ok v :=
+  call_with_mono (fun _ env e => eval_with_mono_k hm _ _ (Nat.le_refl _) env e) f tps tenv vs v h
+
 theorem apply_with_ok_mono {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool}
     (hm : ∀ q, qa q = true → qa' q = true) {n : Int} {f : Value} {vs : List Value} {v : Value}
     (h : apply_with O qa P g n f vs = .Ok v) : apply_with O qa' P g n f vs = .Ok v :=

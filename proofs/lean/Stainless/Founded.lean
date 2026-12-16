@@ -499,6 +499,25 @@ theorem eval_low : eval O.low = eval_with O (O.fill fun _ => false) := by
 theorem apply_low : apply O.low = apply_with O (O.fill fun _ => false) := by
   rw [← apply_with_answer_eq, Oracle.low, Oracle.answer_withAnswers, apply_with_withAnswers]
 
+@[simp] theorem Oracle.low_value_eq : O.low.value_eq = O.value_eq := rfl
+@[simp] theorem Oracle.low_values_eq : O.low.values_eq = O.values_eq := rfl
+@[simp] theorem Oracle.low_set_contains : O.low.set_contains = O.set_contains := rfl
+@[simp] theorem Oracle.low_subset : O.low.subset = O.subset := rfl
+@[simp] theorem Oracle.low_bag_get : O.low.bag_get = O.bag_get := rfl
+@[simp] theorem Oracle.low_sub_bag : O.low.sub_bag = O.sub_bag := rfl
+@[simp] theorem Oracle.low_map_get : O.low.map_get = O.map_get := rfl
+@[simp] theorem Oracle.low_same_entries : O.low.same_entries = O.same_entries := rfl
+@[simp] theorem Oracle.low_resolve : O.low.resolve = O.resolve := rfl
+@[simp] theorem Oracle.low_resolve_params : O.low.resolve_params = O.resolve_params := rfl
+@[simp] theorem Oracle.low_resolve_all : O.low.resolve_all = O.resolve_all := rfl
+
+theorem call_with_withAnswers (qa qa' : Question → Bool) :
+    call_with (O.withAnswers qa) qa' = call_with O qa' := by
+  funext P g n f tps tenv vs; exact call_with_wa' n f tps tenv vs
+
+theorem call_low : call O.low = call_with O (O.fill fun _ => false) := by
+  rw [← call_with_answer_eq, Oracle.low, Oracle.answer_withAnswers, call_with_withAnswers]
+
 /-- Answers that agree with determination have `true` wherever the least answers do. -/
 theorem Oracle.Consistent.above_fill {qa : Question → Bool} (hqa : O.Consistent qa) :
     ∀ q, O.fill (fun _ => false) q = true → qa q = true := fun q h =>
@@ -508,6 +527,18 @@ theorem Oracle.Consistent.above_fill {qa : Question → Bool} (hqa : O.Consisten
 isn't determined not to hold. Every value that evaluation finds with answers that agree with
 determination, it finds with them (`Oracle.Consistent.below_high`). -/
 noncomputable def Oracle.high (O : Oracle) : Oracle := O.withAnswers (O.fill fun _ => true)
+
+@[simp] theorem Oracle.high_value_eq : O.high.value_eq = O.value_eq := rfl
+@[simp] theorem Oracle.high_values_eq : O.high.values_eq = O.values_eq := rfl
+@[simp] theorem Oracle.high_set_contains : O.high.set_contains = O.set_contains := rfl
+@[simp] theorem Oracle.high_subset : O.high.subset = O.subset := rfl
+@[simp] theorem Oracle.high_bag_get : O.high.bag_get = O.bag_get := rfl
+@[simp] theorem Oracle.high_sub_bag : O.high.sub_bag = O.sub_bag := rfl
+@[simp] theorem Oracle.high_map_get : O.high.map_get = O.map_get := rfl
+@[simp] theorem Oracle.high_same_entries : O.high.same_entries = O.same_entries := rfl
+@[simp] theorem Oracle.high_resolve : O.high.resolve = O.resolve := rfl
+@[simp] theorem Oracle.high_resolve_params : O.high.resolve_params = O.resolve_params := rfl
+@[simp] theorem Oracle.high_resolve_all : O.high.resolve_all = O.resolve_all := rfl
 
 theorem Oracle.SoundRest.high (hO : O.SoundRest) : O.high.Sound := by
   refine Oracle.Sound.of_answer (Oracle.soundRest_withAnswers hO _) ?_

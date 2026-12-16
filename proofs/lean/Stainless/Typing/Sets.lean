@@ -77,7 +77,7 @@ theorem set_contains_eq (hO : O.Sound) {m : Int} {v : Value} : ∀ {xs : List Va
       simp [hx, Ne.symm hx]
 
 theorem distinct_eq (hO : O.Sound) {m : Int} : ∀ {xs : List Value}, EqAt O P m xs →
-    distinct_values O P m xs = .Ok (decide xs.Nodup)
+    distinct_values O.low P m xs = .Ok (decide xs.Nodup)
   | [], _ => by simp [distinct_values]
   | x :: rest, h => by
     rw [distinct_values, set_contains_eq hO fun y hy =>
@@ -90,12 +90,12 @@ theorem distinct_eq (hO : O.Sound) {m : Int} : ∀ {xs : List Value}, EqAt O P m
 
 theorem set_insert_eq (hO : O.Sound) {m : Int} {xs : List Value} {v : Value}
     (h : ∀ x ∈ xs, O.value_eq P m x v = .Ok (decide (x = v))) :
-    set_insert O P m xs v = .Ok (if v ∈ xs then xs else v :: xs) := by
+    set_insert O.low P m xs v = .Ok (if v ∈ xs then xs else v :: xs) := by
   rw [set_insert, set_contains_eq hO h]
   by_cases hv : v ∈ xs <;> simp [hv]
 
 theorem set_insert_all_eq (hO : O.Sound) {m : Int} : ∀ {xs vs : List Value},
-    EqAt O P m (xs ++ vs) → ∃ zs, set_insert_all O P m xs vs = .Ok zs ∧
+    EqAt O P m (xs ++ vs) → ∃ zs, set_insert_all O.low P m xs vs = .Ok zs ∧
       (xs.Nodup → zs.Nodup) ∧ ∀ z, z ∈ zs ↔ z ∈ xs ∨ z ∈ vs
   | xs, [], _ => ⟨xs, by simp [set_insert_all], id, by simp⟩
   | xs, v :: rest, h => by
@@ -136,7 +136,7 @@ theorem set_insert_all_eq (hO : O.Sound) {m : Int} : ∀ {xs vs : List Value},
 
 theorem set_filter_eq (hO : O.Sound) {m : Int} {ys : List Value} {keep : Bool} :
     ∀ {xs : List Value}, (∀ x ∈ xs, ∀ y ∈ ys, O.value_eq P m y x = .Ok (decide (y = x))) →
-      set_filter O P m xs ys keep = .Ok (xs.filter fun x => decide (x ∈ ys) == keep)
+      set_filter O.low P m xs ys keep = .Ok (xs.filter fun x => decide (x ∈ ys) == keep)
   | [], _ => by simp [set_filter]
   | x :: rest, h => by
     rw [set_filter, set_contains_eq hO (h x List.mem_cons_self)]
@@ -165,7 +165,7 @@ theorem hasType_set {env : Env} {v : Value} {t : Ty} :
     HasType O P env v (.SetType t) ↔
       ∃ b xs, v = .SetV b xs ∧ erase b = erase (O.resolve (env_types env) t) ∧
         (∀ u ∈ xs, HasType O P env u t) ∧
-        ∃ n, distinct_values O P n xs = .Ok true := by
+        ∃ n, distinct_values O.low P n xs = .Ok true := by
   constructor
   · intro h
     have := h.rhs (Oracle.consistent_fill fun _ => false)
@@ -182,13 +182,13 @@ theorem hasType_set {env : Env} {v : Value} {t : Ty} :
 
 /-- The elements of a set are distinct, where the oracle's equality is Lean's. -/
 theorem nodup_of_distinct (hO : O.Sound) {m n : Int} {xs : List Value} (hE : EqAt O P m xs)
-    (hnm : n ≤ m) (hd : distinct_values O P n xs = .Ok true) : xs.Nodup := by
+    (hnm : n ≤ m) (hd : distinct_values O.low P n xs = .Ok true) : xs.Nodup := by
   have := (le_distinct_values hO (fun a b => value_eq_mono_all hO hnm a b)).ok hd
   rw [distinct_eq hO hE] at this
   simpa using this
 
 theorem distinct_of_nodup (hO : O.Sound) {m : Int} {xs : List Value} (hE : EqAt O P m xs)
-    (h : xs.Nodup) : ∃ n, distinct_values O P n xs = .Ok true :=
+    (h : xs.Nodup) : ∃ n, distinct_values O.low P n xs = .Ok true :=
   ⟨m, by rw [distinct_eq hO hE]; simp [h]⟩
 
 /-- The oracle's equality decides Lean's on the values of a primitive type. -/
@@ -217,7 +217,7 @@ theorem strict_subsetOf : BinStrict O P .SubsetOf (fun fuel s u => match s, u wi
   cases s <;> cases u <;> rfl
 
 theorem strict_setAdd : BinStrict O P .SetAdd (fun fuel s v => match s with
-    | .SetV b xs => (match set_insert O P fuel xs v with
+    | .SetV b xs => (match set_insert O.low P fuel xs v with
       | .Ok ys => .Ok (.SetV b ys) | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
     | _ => .Stuck) := by
   intro _ _ _ _ s v ha hb
@@ -225,7 +225,7 @@ theorem strict_setAdd : BinStrict O P .SetAdd (fun fuel s v => match s with
   cases s <;> rfl
 
 theorem strict_setUnion : BinStrict O P .SetUnion (fun fuel s u => match s, u with
-    | .SetV b xs, .SetV _ ys => (match set_insert_all O P fuel xs ys with
+    | .SetV b xs, .SetV _ ys => (match set_insert_all O.low P fuel xs ys with
       | .Ok zs => .Ok (.SetV b zs) | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
     | _, _ => .Stuck) := by
   intro _ _ _ _ s u ha hb
@@ -233,15 +233,15 @@ theorem strict_setUnion : BinStrict O P .SetUnion (fun fuel s u => match s, u wi
   cases s <;> cases u <;> rfl
 
 theorem strict_setFilter (keep : Bool) (mk : Expr → Expr → Expr)
-    (he : ∀ fuel env a b, eval O P fuel env (mk a b) =
-      (match eval_set O P fuel env a with
-      | .Ok s => (match eval_set O P fuel env b with
-        | .Ok u => (match set_filter O P fuel (set_elems s) (set_elems u) keep with
+    (he : ∀ fuel env a b, eval O.low P true fuel env (mk a b) =
+      (match eval_set O.low P true fuel env a with
+      | .Ok s => (match eval_set O.low P true fuel env b with
+        | .Ok u => (match set_filter O.low P fuel (set_elems s) (set_elems u) keep with
           | .Ok zs => .Ok (set_with s zs) | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
         | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
       | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)) :
     BinStrict O P mk (fun fuel s u => match s, u with
-    | .SetV b xs, .SetV _ ys => (match set_filter O P fuel xs ys keep with
+    | .SetV b xs, .SetV _ ys => (match set_filter O.low P fuel xs ys keep with
       | .Ok zs => .Ok (.SetV b zs) | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
     | _, _ => .Stuck) := by
   intro _ _ _ _ s u ha hb
@@ -371,7 +371,7 @@ theorem Typed.setUnion (hO : O.Sound) {a b : Expr} {t : Ty}
 
 theorem Typed.setFilter (hO : O.Sound) {keep : Bool} {mk : Expr → Expr → Expr}
     (hs : BinStrict O P mk (fun fuel s u => match s, u with
-      | .SetV b xs, .SetV _ ys => (match set_filter O P fuel xs ys keep with
+      | .SetV b xs, .SetV _ ys => (match set_filter O.low P fuel xs ys keep with
         | .Ok zs => .Ok (.SetV b zs) | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
       | _, _ => .Stuck))
     {a b : Expr} {t : Ty}

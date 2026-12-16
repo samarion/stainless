@@ -375,7 +375,7 @@ theorem semTyped_app_var (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
 a value of the result type. -/
 theorem hasType_function_inv (hT : Total P) {env : Env} {f : Value} {A B : Ty}
     (h : HasType O P env f (.FunctionType [A] B)) {v : Value} (hv : HasType O P env v A) :
-    ∃ fuel r, apply O P fuel f [v] = .Ok r ∧ HasType O P env r B := by
+    ∃ fuel r, apply O.low P true fuel f [v] = .Ok r ∧ HasType O P env r B := by
   have hvs : MayHaveTypes O P env [v] [A] :=
     (haveTypes_cons.mpr ⟨hv, haveTypes_nil⟩).may
   have := h.rhs (Oracle.consistent_fill _ : O.Consistent (upper O))
@@ -426,14 +426,14 @@ theorem hasType_pi_erase (hO : O.Sound) {env : Env} {f : Value} {y : Id} {A B : 
   have hsingle : ∀ {vs}, ¬ O.Det (.have_types P env vs [A]) false →
       ∃ v, vs = [v] ∧ HasType O P env v A := fun hd => mayHaveTypes_ground hA hd
   -- whenever the closure returns on a value of `A`, the result is of the erased result type
-  have hres : ∀ vs fuel r, apply O P fuel (.ClosureV params body cenv) vs = .Ok r →
+  have hres : ∀ vs fuel r, apply O.low P true fuel (.ClosureV params body cenv) vs = .Ok r →
       ¬ O.Det (.have_types P env vs [A]) false → HasType O P env r (erase B) := by
     intro vs fuel r hr hd
     obtain ⟨v, rfl, -⟩ := hsingle hd
     refine (hpart [v] fuel r [.Binding y v] (by simp [param_ids, bind_all]) hr).2.1 ?_
     simp only [erase_params, hA.erase]
     exact hd
-  have hresS : ∀ vs fuel r, apply O P fuel (.ClosureV params body cenv) vs = .Ok r →
+  have hresS : ∀ vs fuel r, apply O.low P true fuel (.ClosureV params body cenv) vs = .Ok r →
       ¬ O.Det (.have_shapes P env vs [A]) false → HasShape O P env r (erase B) := by
     intro vs fuel r hr hd
     obtain ⟨v, rfl, -⟩ := mayHaveShapes_ground hA hd
@@ -445,7 +445,7 @@ theorem hasType_pi_erase (hO : O.Sound) {env : Env} {f : Value} {y : Id} {A B : 
     refine Oracle.Det.step fun qa hqa => ?_
     simp only [Oracle.rhsWith, decide_eq_true_eq]
     intro vs fuel r
-    by_cases hr : apply O P fuel (.ClosureV params body cenv) vs = .Ok r <;> simp [hr]
+    by_cases hr : apply O.low P true fuel (.ClosureV params body cenv) vs = .Ok r <;> simp [hr]
     simp only [erase_all, hA.erase, erase_erase]
     refine ⟨?_, ?_⟩
     · by_cases hd : O.Det (.have_shapes P env vs [A]) false

@@ -55,7 +55,7 @@ theorem mem_bag_elems {x : Value} : ∀ {xs : List BagEntry},
 theorem hasType_bag {env : Env} {v : Value} {t : Ty} :
     HasType O P env v (.BagType t) ↔
       ∃ b xs, v = .BagV b xs ∧ erase b = erase (O.resolve (env_types env) t) ∧ (∀ x n, BagEntry.BagEntry x n ∈ xs → 0 < n ∧ HasType O P env x t) ∧
-        ∃ n, distinct_values O P n (bag_elems xs) = .Ok true := by
+        ∃ n, distinct_values O.low P n (bag_elems xs) = .Ok true := by
   constructor
   · intro h
     have := h.rhs (Oracle.consistent_fill fun _ => false)
@@ -89,7 +89,7 @@ theorem bag_get_ok (hO : O.Sound) {m : Int} {v : Value} : ∀ {xs : List BagEntr
 
 theorem bag_remove_eq (hO : O.Sound) {m : Int} {v : Value} : ∀ {xs : List BagEntry},
     (∀ x ∈ bag_elems xs, O.value_eq P m x v = .Ok (decide (x = v))) →
-    ∃ ys, bag_remove O P m xs v = .Ok ys ∧ (∀ e ∈ ys, e ∈ xs) ∧
+    ∃ ys, bag_remove O.low P m xs v = .Ok ys ∧ (∀ e ∈ ys, e ∈ xs) ∧
       ((bag_elems xs).Nodup → (bag_elems ys).Nodup ∧ v ∉ bag_elems ys)
   | [], _ => ⟨[], by simp [bag_remove], by simp, fun _ => by simp [bag_elems]⟩
   | .BagEntry x k :: rest, h => by
@@ -122,7 +122,7 @@ theorem bag_remove_eq (hO : O.Sound) {m : Int} {v : Value} : ∀ {xs : List BagE
 theorem bag_set_good (hO : O.Sound) {m : Int} {env : Env} {t : Ty} {xs : List BagEntry}
     {v : Value} {n : Int} (hv : ∀ x ∈ bag_elems xs, O.value_eq P m x v = .Ok (decide (x = v)))
     (hg : BagGood O P env t xs) (hvt : HasType O P env v t) :
-    ∃ ys, bag_set O P m xs v n = .Ok ys ∧ BagGood O P env t ys ∧
+    ∃ ys, bag_set O.low P m xs v n = .Ok ys ∧ BagGood O P env t ys ∧
       ∀ x ∈ bag_elems ys, x = v ∨ x ∈ bag_elems xs := by
   obtain ⟨zs, hzs, hsub, hnd⟩ := bag_remove_eq hO hv
   obtain ⟨h1, h2⟩ := hnd hg.2
@@ -150,7 +150,7 @@ theorem bag_merge_good (hO : O.Sound) {m : Int} {env : Env} {t : Ty} {op : BagOp
     (hys : ∀ x ∈ bag_elems ys, x ∈ L) :
     ∀ {xs acc : List BagEntry}, (∀ x n, BagEntry.BagEntry x n ∈ xs → x ∈ L ∧ HasType O P env x t) →
       (∀ x ∈ bag_elems acc, x ∈ L) → BagGood O P env t acc →
-      ∃ zs, bag_merge O P m op acc xs ys = .Ok zs ∧ BagGood O P env t zs ∧
+      ∃ zs, bag_merge O.low P m op acc xs ys = .Ok zs ∧ BagGood O P env t zs ∧
         ∀ x ∈ bag_elems zs, x ∈ L
   | [], acc, _, hacc, hg => ⟨acc, by rw [bag_merge], hg, hacc⟩
   | .BagEntry x n :: rest, acc, hxs, hacc, hg => by
@@ -173,7 +173,7 @@ theorem bag_add_all_good (hO : O.Sound) {m : Int} {env : Env} {t : Ty}
     (L : List Value) (hE : EqAt O P m L) :
     ∀ {xs acc : List BagEntry}, (∀ x n, BagEntry.BagEntry x n ∈ xs → x ∈ L ∧ HasType O P env x t) →
       (∀ x ∈ bag_elems acc, x ∈ L) → BagGood O P env t acc →
-      ∃ zs, bag_add_all O P m acc xs = .Ok zs ∧ BagGood O P env t zs ∧
+      ∃ zs, bag_add_all O.low P m acc xs = .Ok zs ∧ BagGood O P env t zs ∧
         ∀ x ∈ bag_elems zs, x ∈ L
   | [], acc, _, hacc, hg => ⟨acc, by rw [bag_add_all], hg, hacc⟩
   | .BagEntry x n :: rest, acc, hxs, hacc, hg => by
@@ -194,7 +194,7 @@ theorem bag_add_all_good (hO : O.Sound) {m : Int} {env : Env} {t : Ty}
 
 theorem strict_bagAdd : BinStrict O P .BagAdd (fun fuel b v => match b with
     | .BagV base xs => (match O.bag_get P fuel xs v with
-      | .Ok n => (match bag_set O P fuel xs v (n + 1) with
+      | .Ok n => (match bag_set O.low P fuel xs v (n + 1) with
         | .Ok ys => .Ok (.BagV base ys) | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
       | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
     | _ => .Stuck) := by
@@ -211,7 +211,7 @@ theorem strict_multiplicity : BinStrict O P .MultiplicityInBag (fun fuel v b => 
   cases b <;> rfl
 
 theorem strict_bagUnion : BinStrict O P .BagUnion (fun fuel b c => match b, c with
-    | .BagV base xs, .BagV _ ys => (match bag_add_all O P fuel xs ys with
+    | .BagV base xs, .BagV _ ys => (match bag_add_all O.low P fuel xs ys with
       | .Ok zs => .Ok (.BagV base zs) | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
     | _, _ => .Stuck) := by
   intro _ _ _ _ b c ha hb
@@ -219,15 +219,15 @@ theorem strict_bagUnion : BinStrict O P .BagUnion (fun fuel b c => match b, c wi
   cases b <;> cases c <;> rfl
 
 theorem strict_bagMerge (op : BagOp) (mk : Expr → Expr → Expr)
-    (he : ∀ fuel env a b, eval O P fuel env (mk a b) =
-      (match eval_bag O P fuel env a with
-      | .Ok bv => (match eval_bag O P fuel env b with
-        | .Ok cv => (match bag_merge O P fuel op [] (bag_entries bv) (bag_entries cv) with
+    (he : ∀ fuel env a b, eval O.low P true fuel env (mk a b) =
+      (match eval_bag O.low P true fuel env a with
+      | .Ok bv => (match eval_bag O.low P true fuel env b with
+        | .Ok cv => (match bag_merge O.low P fuel op [] (bag_entries bv) (bag_entries cv) with
           | .Ok zs => .Ok (bag_with bv zs) | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
         | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
       | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)) :
     BinStrict O P mk (fun fuel b c => match b, c with
-    | .BagV base xs, .BagV _ ys => (match bag_merge O P fuel op [] xs ys with
+    | .BagV base xs, .BagV _ ys => (match bag_merge O.low P fuel op [] xs ys with
       | .Ok zs => .Ok (.BagV base zs) | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
     | _, _ => .Stuck) := by
   intro _ _ _ _ b c ha hb
@@ -319,7 +319,7 @@ theorem Typed.bagUnion (hO : O.Sound) {a b : Expr} {t : Ty}
 
 theorem Typed.bagMerge (hO : O.Sound) {op : BagOp} {mk : Expr → Expr → Expr}
     (hs : BinStrict O P mk (fun fuel b c => match b, c with
-      | .BagV base xs, .BagV _ ys => (match bag_merge O P fuel op [] xs ys with
+      | .BagV base xs, .BagV _ ys => (match bag_merge O.low P fuel op [] xs ys with
         | .Ok zs => .Ok (.BagV base zs) | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
       | _, _ => .Stuck))
     {a b : Expr} {t : Ty}
@@ -404,9 +404,9 @@ theorem pairKeys_types {env : Env} {t u : Ty} : ∀ {ps : List ExprPair} {vs : L
 theorem eval_map_entries_good (hO : O.Sound) {m : Int} {env : Env} {t u : Ty}
     {L : List Value} (hE : EqAt O P m L) :
     ∀ {ps : List ExprPair} {vs : List Value} {acc : List MapEntry},
-      eval_list O P m env (pairArgs ps) = .Ok vs → ArgsHaveTypes O P env vs (pairTys t u ps) →
+      eval_list O.low P true m env (pairArgs ps) = .Ok vs → ArgsHaveTypes O P env vs (pairTys t u ps) →
       (∀ x ∈ pairKeys vs, x ∈ L) → (∀ x ∈ map_keys acc, x ∈ L) → MapGood O P env t u acc →
-      ∃ zs, eval_map_entries O P m env acc ps = .Ok zs ∧ MapGood O P env t u zs ∧
+      ∃ zs, eval_map_entries O.low P true m env acc ps = .Ok zs ∧ MapGood O P env t u zs ∧
         ∀ x ∈ map_keys zs, x ∈ L
   | [], _, acc, _, _, _, hacc, hg => ⟨acc, by rw [eval_map_entries], hg, hacc⟩
   | .ExprPair k v :: ps, _, acc, hev, hts, hkL, hacc, hg => by
@@ -434,10 +434,10 @@ theorem eval_map_entries_good (hO : O.Sound) {m : Int} {env : Env} {t u : Ty}
 theorem eval_bag_entries_good (hO : O.Sound) {m : Int} {env : Env} {t : Ty}
     {L : List Value} (hE : EqAt O P m L) :
     ∀ {ps : List ExprPair} {vs : List Value} {acc : List BagEntry},
-      eval_list O P m env (pairArgs ps) = .Ok vs →
+      eval_list O.low P true m env (pairArgs ps) = .Ok vs →
       ArgsHaveTypes O P env vs (pairTys t .IntegerType ps) →
       (∀ x ∈ pairKeys vs, x ∈ L) → (∀ x ∈ bag_elems acc, x ∈ L) → BagGood O P env t acc →
-      ∃ zs, eval_bag_entries O P m env acc ps = .Ok zs ∧ BagGood O P env t zs ∧
+      ∃ zs, eval_bag_entries O.low P true m env acc ps = .Ok zs ∧ BagGood O P env t zs ∧
         ∀ x ∈ bag_elems zs, x ∈ L
   | [], _, acc, _, _, _, hacc, hg => ⟨acc, by rw [eval_bag_entries], hg, hacc⟩
   | .ExprPair k c :: ps, _, acc, hev, hts, hkL, hacc, hg => by
