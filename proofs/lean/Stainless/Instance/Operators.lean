@@ -288,6 +288,27 @@ theorem bag_with_ev {s s' : Value} {xs ys : List BagEntry} (h : EV s s') (hx : E
   case adt => intros; exact ev_adt ‹_›
   case array => intros; exact ev_array ‹_›
 
+/-- Values that are the same up to type instantiation contain closures alike. -/
+theorem has_closure_evt_k : ∀ s : Nat,
+    (∀ v w, sizeOf v < s → EVT v w → has_closure v = has_closure w) ∧
+    (∀ vs ws, sizeOf vs < s → EVTs vs ws → any_has_closure vs = any_has_closure ws)
+  | 0 => ⟨fun _ _ h => absurd h (Nat.not_lt_zero _), fun _ _ h => absurd h (Nat.not_lt_zero _)⟩
+  | s + 1 => by
+    have ih := has_closure_evt_k s
+    refine ⟨fun v w hs h => ?_, fun vs ws hs h => ?_⟩
+    · cases h with
+      | tuple h => simp only [has_closure]; exact ih.2 _ _ (by simp at hs; omega) h
+      | adt h => simp only [has_closure]; exact ih.2 _ _ (by simp at hs; omega) h
+      | _ => rfl
+    · cases h with
+      | nil => rfl
+      | cons h1 h2 =>
+        simp only [any_has_closure]
+        rw [ih.1 _ _ (by simp at hs; omega) h1, ih.2 _ _ (by simp at hs; omega) h2]
+
+theorem has_closure_evt {v w : Value} (h : EVT v w) : has_closure v = has_closure w :=
+  (has_closure_evt_k _).1 v w (Nat.lt_succ_self _) h
+
 section
 variable {O : Oracle} {P : Program} {fuel : Int} (hR : RespectsInstances O)
 include hR
@@ -317,7 +338,9 @@ theorem map_get_rr {xs ys : List MapEntry} {k l d e : Value} (hx : EM xs ys) (hk
 theorem set_insert_rr {xs ys : List Value} {v w : Value} (hx : EVs xs ys) (hv : EV v w) :
     RR EVs (set_insert O P fuel xs v) (set_insert O P fuel ys w) := by
   unfold set_insert
-  rw [set_contains_eq hR hx hv]
+  rw [set_contains_eq hR hx hv, has_closure_evt (ev_iff.1 hv)]
+  split
+  · simp [RR, EVs, show evts xs ys = true from hx, show evt v w = true from hv]
   split
   · split
     · exact hx

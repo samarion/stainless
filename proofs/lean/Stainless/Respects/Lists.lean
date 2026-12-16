@@ -56,6 +56,38 @@ variable {O : Oracle}
 /-- The questions that a definition consults positively only. -/
 abbrev pos : Question → Bool := fun _ => true
 
+theorem gfw {qa qa' : Question → Bool} {pol : Question → Bool}
+    (H : ∀ r r', QE r r' → Imp (true == pol r) (qa r) (qa' r'))
+    (hp : ∀ P env p, pol (.assumption_holds P env p) = true ∧
+      pol (.assumption_fails P env p) = true := by intros; exact ⟨rfl, rfl⟩) :
+    GuardFw qa qa' :=
+  ⟨fun P env p env2 q hc h => by
+      have := H (.assumption_holds P env p) (.assumption_holds P env2 q) ⟨rfl, hc⟩
+      simp only [(hp P env p).1, Imp] at this
+      simp at this
+      exact this h,
+    fun P env p env2 q hc h => by
+      have := H (.assumption_fails P env p) (.assumption_fails P env2 q) ⟨rfl, hc⟩
+      simp only [(hp P env p).2, Imp] at this
+      simp at this
+      exact this h⟩
+
+theorem gbw {qa qa' : Question → Bool} {pol : Question → Bool}
+    (H : ∀ r r', QE r r' → Imp (false == pol r) (qa r) (qa' r'))
+    (hp : ∀ P env p, pol (.assumption_holds P env p) = true ∧
+      pol (.assumption_fails P env p) = true := by intros; exact ⟨rfl, rfl⟩) :
+    GuardBw qa qa' :=
+  ⟨fun P env p env2 q hc h => by
+      have := H (.assumption_holds P env p) (.assumption_holds P env2 q) ⟨rfl, hc⟩
+      simp only [(hp P env p).1, Imp] at this
+      simp at this
+      exact this h,
+    fun P env p env2 q hc h => by
+      have := H (.assumption_fails P env p) (.assumption_fails P env2 q) ⟨rfl, hc⟩
+      simp only [(hp P env p).2, Imp] at this
+      simp at this
+      exact this h⟩
+
 theorem Hpos {d : Bool} {qa qa' : Question → Bool}
     (H : ∀ r r', QE r r' → Imp (d == pos r) (qa r) (qa' r')) {r r' : Question} (h : QE r r') :
     Imp d (qa r) (qa' r') := by

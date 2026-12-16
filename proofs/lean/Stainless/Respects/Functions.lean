@@ -51,10 +51,10 @@ theorem imp_returns (hV : RespectsValues O) {P : Program} {d : Bool} {f g : Valu
       (decide (∃ (fuel : Int) (r : Value), decide (apply O P fuel g vs = .Ok r) = true)) := by
   refine Imp.dec ?_ ?_
   · rintro - ⟨fuel, r, hr⟩
-    obtain ⟨r', hr', -⟩ := (apply_rr' hV fuel hf (values_refl' vs)).ok (of_decide_eq_true hr)
+    obtain ⟨r', hr', -⟩ := apply_fw hV (gfw H) fuel hf (values_refl' vs) (of_decide_eq_true hr)
     exact ⟨fuel, r', decide_eq_true hr'⟩
   · rintro - ⟨fuel, r', hr'⟩
-    obtain ⟨r, hr, -⟩ := (apply_rr' hV fuel hf (values_refl' vs)).ok' (of_decide_eq_true hr')
+    obtain ⟨r, hr, -⟩ := apply_bw hV (gbw H) fuel hf (values_refl' vs) (of_decide_eq_true hr')
     exact ⟨fuel, r, decide_eq_true hr⟩
 
 theorem sim_function_has_type (hV : RespectsValues O) {P : Program} {env : Env} {f : Value}
@@ -71,8 +71,8 @@ theorem sim_function_has_type (hV : RespectsValues O) {P : Program} {env : Env} 
   obtain ⟨r1, xs, hxs, hrx⟩ := hfrom
   obtain ⟨r2, ys, hys, hry⟩ := hto
   refine Imp.all3
-    (fun vs fuel r hr => (apply_rr' hV fuel hf (values_refl' vs)).ok hr)
-    (fun vs fuel r' hr => (apply_rr' hV fuel hf (values_refl' vs)).ok' hr)
+    (fun vs fuel r hr => apply_fw hV (gfw H) fuel hf (values_refl' vs) hr)
+    (fun vs fuel r' hr => apply_bw hV (gbw H) fuel hf (values_refl' vs) hr)
     (fun vs fuel r r' hrr => ?_)
   exact Imp.and
     (Imp.or
@@ -174,13 +174,13 @@ theorem sim_pi_has_type (hV : RespectsValues O) {P : Program} {env : Env} {f : V
     rw [band_dec2]
     intro hb2 hr'
     obtain ⟨bs, hb1⟩ := (binds vs).mpr ⟨bs', hb2⟩
-    obtain ⟨r, hr, hrr⟩ := (apply_rr' hV fuel hf (values_refl' vs)).ok' hr'
+    obtain ⟨r, hr, hrr⟩ := apply_bw hV (gbw H) fuel hf (values_refl' vs) hr'
     exact (core vs r r' bs bs' hrr hb1 hb2).fw (band_dec2.mp (hall vs fuel r bs) hb1 hr)
   · rintro rfl hall vs fuel r bs
     rw [band_dec2]
     intro hb1 hr
     obtain ⟨bs', hb2⟩ := (binds vs).mp ⟨bs, hb1⟩
-    obtain ⟨r', hr', hrr⟩ := (apply_rr' hV fuel hf (values_refl' vs)).ok hr
+    obtain ⟨r', hr', hrr⟩ := apply_fw hV (gfw H) fuel hf (values_refl' vs) hr
     exact (core vs r r' bs bs' hrr hb1 hb2).bw (band_dec2.mp (hall vs fuel r' bs') hb2 hr')
 
 end

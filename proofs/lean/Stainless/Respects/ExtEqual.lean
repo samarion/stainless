@@ -116,29 +116,29 @@ theorem sim_ext_equal (hO : O.Sound) (hV : RespectsValues O) {P : Program} {a b 
              · rintro - h fuel x'
                rw [band_not]
                refine ⟨fun hx => ?_, fun hx => ?_⟩
-               · obtain ⟨x, hx1, -⟩ := (apply_rr' hV fuel ha0 (values_refl' vs)).ok' hx
+               · obtain ⟨x, hx1, -⟩ := apply_bw hV (gbw H) fuel ha0 (values_refl' vs) hx
                  exact (band_not.mp (h fuel x)).1 hx1
-               · obtain ⟨x, hx1, -⟩ := (apply_rr' hV fuel hb0 (values_refl' vs)).ok' hx
+               · obtain ⟨x, hx1, -⟩ := apply_bw hV (gbw H) fuel hb0 (values_refl' vs) hx
                  exact (band_not.mp (h fuel x)).2 hx1
              · rintro - h fuel x
                rw [band_not]
                refine ⟨fun hx => ?_, fun hx => ?_⟩
-               · obtain ⟨x', hx1, -⟩ := (apply_rr' hV fuel ha0 (values_refl' vs)).ok hx
+               · obtain ⟨x', hx1, -⟩ := apply_fw hV (gfw H) fuel ha0 (values_refl' vs) hx
                  exact (band_not.mp (h fuel x')).1 hx1
-               · obtain ⟨x', hx1, -⟩ := (apply_rr' hV fuel hb0 (values_refl' vs)).ok hx
+               · obtain ⟨x', hx1, -⟩ := apply_fw hV (gfw H) fuel hb0 (values_refl' vs) hx
                  exact (band_not.mp (h fuel x')).2 hx1)
           | (refine Imp.dec ?_ ?_
              · rintro rfl ⟨fuel, x, y, hh⟩
                obtain ⟨hxy, hh⟩ := band_dec'.mp hh
-               obtain ⟨x', hx', hxx⟩ := (apply_rr' hV fuel ha0 (values_refl' vs)).ok hxy.1
-               obtain ⟨y', hy', hyy⟩ := (apply_rr' hV fuel hb0 (values_refl' vs)).ok hxy.2
+               obtain ⟨x', hx', hxx⟩ := apply_fw hV (gfw H) fuel ha0 (values_refl' vs) hxy.1
+               obtain ⟨y', hy', hyy⟩ := apply_fw hV (gfw H) fuel hb0 (values_refl' vs) hxy.2
                exact ⟨fuel, x', y', band_dec'.mpr ⟨⟨hx', hy'⟩,
                  (Hp H (r := .ext_equal _ x y) (r' := .ext_equal _ x' y') rfl
                    ⟨rfl, hxx, hyy⟩).fw hh⟩⟩
              · rintro rfl ⟨fuel, x', y', hh⟩
                obtain ⟨hxy, hh⟩ := band_dec'.mp hh
-               obtain ⟨x, hx, hxx⟩ := (apply_rr' hV fuel ha0 (values_refl' vs)).ok' hxy.1
-               obtain ⟨y, hy, hyy⟩ := (apply_rr' hV fuel hb0 (values_refl' vs)).ok' hxy.2
+               obtain ⟨x, hx, hxx⟩ := apply_bw hV (gbw H) fuel ha0 (values_refl' vs) hxy.1
+               obtain ⟨y, hy, hyy⟩ := apply_bw hV (gbw H) fuel hb0 (values_refl' vs) hxy.2
                exact ⟨fuel, x, y, band_dec'.mpr ⟨⟨hx, hy⟩,
                  (Hp H (r := .ext_equal _ x y) (r' := .ext_equal _ x' y') rfl
                    ⟨rfl, hxx, hyy⟩).bw hh⟩⟩)

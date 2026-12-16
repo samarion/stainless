@@ -188,13 +188,13 @@ theorem sim_prop_holds (hV : RespectsValues O) {P : Program} {env : Env} {e : Ex
       refine Imp.dec ?_ ?_
       · rintro rfl ⟨fuel, a, b, hh⟩
         obtain ⟨hab, hh⟩ := band_dec'.mp hh
-        obtain ⟨a', ha', haa⟩ := (eval_rr hV fuel tys hg.1).ok hab.1
-        obtain ⟨b', hb', hbb⟩ := (eval_rr hV fuel tys hg.2).ok hab.2
+        obtain ⟨a', ha', haa⟩ := eval_fw hV (gfw H) fuel tys hg.1 hab.1
+        obtain ⟨b', hb', hbb⟩ := eval_fw hV (gfw H) fuel tys hg.2 hab.2
         exact ⟨fuel, a', b', band_dec'.mpr ⟨⟨ha', hb'⟩, (Hp H (r := .ext_equal P a b) (r' := .ext_equal P a' b') rfl ⟨rfl, haa, hbb⟩).fw hh⟩⟩
       · rintro rfl ⟨fuel, a', b', hh⟩
         obtain ⟨hab, hh⟩ := band_dec'.mp hh
-        obtain ⟨a, ha, haa⟩ := (eval_rr hV fuel tys hg.1).ok' hab.1
-        obtain ⟨b, hb, hbb⟩ := (eval_rr hV fuel tys hg.2).ok' hab.2
+        obtain ⟨a, ha, haa⟩ := eval_bw hV (gbw H) fuel tys hg.1 hab.1
+        obtain ⟨b, hb, hbb⟩ := eval_bw hV (gbw H) fuel tys hg.2 hab.2
         exact ⟨fuel, a, b, band_dec'.mpr ⟨⟨ha, hb⟩, (Hp H (r := .ext_equal P a b) (r' := .ext_equal P a' b') rfl ⟨rfl, haa, hbb⟩).bw hh⟩⟩
     · exact (G.not_none hg).elim
   all_goals
@@ -273,8 +273,8 @@ theorem sim_prop_fails (hV : RespectsValues O) {P : Program} {env : Env} {e : Ex
       refine Imp.dec ?_ ?_
       · rintro rfl ⟨fuel, a, b, hh⟩
         obtain ⟨hab, hh⟩ := band_dec'.mp hh
-        obtain ⟨a', ha', haa⟩ := (eval_rr hV fuel tys hg.1).ok hab.1
-        obtain ⟨b', hb', hbb⟩ := (eval_rr hV fuel tys hg.2).ok hab.2
+        obtain ⟨a', ha', haa⟩ := eval_fw hV (gfw H) fuel tys hg.1 hab.1
+        obtain ⟨b', hb', hbb⟩ := eval_fw hV (gfw H) fuel tys hg.2 hab.2
         have hn := (Hn H (r := .ext_equal P a b) (r' := .ext_equal P a' b') rfl ⟨rfl, haa, hbb⟩).bw
         refine ⟨fuel, a', b', band_dec'.mpr ⟨⟨ha', hb'⟩, ?_⟩⟩
         cases hq : qa' (.ext_equal P a' b')
@@ -282,8 +282,8 @@ theorem sim_prop_fails (hV : RespectsValues O) {P : Program} {env : Env} {e : Ex
         · rw [hn hq] at hh; cases hh
       · rintro rfl ⟨fuel, a', b', hh⟩
         obtain ⟨hab, hh⟩ := band_dec'.mp hh
-        obtain ⟨a, ha, haa⟩ := (eval_rr hV fuel tys hg.1).ok' hab.1
-        obtain ⟨b, hb, hbb⟩ := (eval_rr hV fuel tys hg.2).ok' hab.2
+        obtain ⟨a, ha, haa⟩ := eval_bw hV (gbw H) fuel tys hg.1 hab.1
+        obtain ⟨b, hb, hbb⟩ := eval_bw hV (gbw H) fuel tys hg.2 hab.2
         have hn := (Hn H (r := .ext_equal P a b) (r' := .ext_equal P a' b') rfl ⟨rfl, haa, hbb⟩).fw
         refine ⟨fuel, a, b, band_dec'.mpr ⟨⟨ha, hb⟩, ?_⟩⟩
         cases hq : qa (.ext_equal P a b)

@@ -126,8 +126,8 @@ theorem sim_function_has_shape (hV : RespectsValues O) {P : Program} {env : Env}
   intro d qa qa' H
   simp only [Oracle.rhsWith]
   refine Imp.all3
-    (fun vs fuel r hr => (apply_rr' hV fuel hf (values_refl' vs)).ok hr)
-    (fun vs fuel r' hr => (apply_rr' hV fuel hf (values_refl' vs)).ok' hr)
+    (fun vs fuel r hr => apply_fw hV (gfw H) fuel hf (values_refl' vs) hr)
+    (fun vs fuel r' hr => apply_bw hV (gbw H) fuel hf (values_refl' vs) hr)
     (fun vs fuel r r' hrr => ?_)
   exact Imp.or (Imp.not (Hn H rfl ⟨rfl, rfl, values_refl' vs, rfl⟩))
     (Hp H rfl ⟨rfl, rfl, hrr, rfl⟩)

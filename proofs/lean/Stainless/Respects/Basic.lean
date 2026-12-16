@@ -14,8 +14,10 @@ of shapes are at the same types. Determination gives equivalent questions the sa
 definition consults positively and the other way on those that it consults negatively, the
 definitions are ordered alike.
 
-Evaluation asks no question, so it respects equivalent values where the functions of the oracle
-that aren't questions do (`RespectsValues`).
+Guarded evaluation asks only of the assumptions of propositions, which the semantics answers
+alike for all the propositions of a class (`Chain`). So evaluation with answers ordered on these
+classes keeps the order of its results, where the functions of the oracle that aren't questions
+respect equivalent values (`RespectsValues`): `eval_fw` and `eval_bw`.
 -/
 
 namespace Stainless.Equivalent
@@ -38,49 +40,255 @@ structure RespectsValues (O : Oracle) : Prop where
 theorem Oracle.Respects.values {O : Oracle} (h : O.Respects) : RespectsValues O :=
   ⟨h.value_eq, h.set_contains, h.subset, h.bag_get, h.map_get⟩
 
-/-- The oracle with constant answers to the questions. -/
-def mute (O : Oracle) : Oracle := O.withAnswers fun _ => false
+/-! ## Classes of propositions
 
-set_option smartUnfolding false in
-theorem eval_mute (O : Oracle) : eval (mute O) = eval O := by
-  with_unfolding_all rfl
+Guarded evaluation reads the oracle's answers to the assumptions of propositions, which the
+semantics gives alike to all the propositions of a class: those that a chain of equivalences
+links (`Chain`). -/
 
-set_option smartUnfolding false in
-theorem apply_mute (O : Oracle) : apply (mute O) = apply O := by
-  with_unfolding_all rfl
+/-- `v` and `w` are of a class: a chain of equivalences links them. -/
+def Chain (v w : Value) : Prop := ∃ vs, equiv_chain v vs w = true
 
-set_option smartUnfolding false in
-theorem call_mute (O : Oracle) : call (mute O) = call O := by
-  with_unfolding_all rfl
+theorem link_symm {v w : Value} (h : (equiv_value v w || equiv_value w v) = true) :
+    (equiv_value w v || equiv_value v w) = true := by
+  simp only [Bool.or_eq_true] at h ⊢; exact h.symm
 
-set_option smartUnfolding false in
-theorem RespectsValues.mute {O : Oracle} (h : RespectsValues O) : (mute O).Respects := by
-  cases h
-  constructor <;> first
-    | with_unfolding_all assumption
-    | (intros; simp [respects_has_type, Stainless.Equivalent.mute, Oracle.withAnswers])
+theorem chain_append : ∀ (xs : List Value) {a m b : Value} {ys : List Value},
+    equiv_chain a xs m = true → equiv_chain m ys b = true → equiv_chain a (xs ++ m :: ys) b = true
+  | [], a, m, b, ys, h1, h2 => by
+    simp only [equiv_chain] at h1
+    simp only [List.nil_append, equiv_chain, h1, h2, Bool.and_self]
+  | u :: xs, a, m, b, ys, h1, h2 => by
+    simp only [equiv_chain, Bool.and_eq_true] at h1
+    simp only [List.cons_append, equiv_chain, h1.1, Bool.true_and]
+    exact chain_append xs h1.2 h2
+
+theorem Chain.trans {a m b : Value} (h1 : Chain a m) (h2 : Chain m b) : Chain a b := by
+  obtain ⟨xs, h1⟩ := h1
+  obtain ⟨ys, h2⟩ := h2
+  exact ⟨_, chain_append xs h1 h2⟩
+
+theorem Chain.of_link {v w : Value} (h : (equiv_value v w || equiv_value w v) = true) : Chain v w :=
+  ⟨[], by simpa [equiv_chain] using h⟩
+
+theorem Chain.of_ev {v w : Value} (h : EV v w) : Chain v w := Chain.of_link (by simp [h])
+
+theorem Chain.refl (v : Value) : Chain v v := Chain.of_ev (eqv_refl v)
+
+theorem chain_symm : ∀ (vs : List Value) {v w : Value}, equiv_chain v vs w = true → Chain w v
+  | [], v, w, h => Chain.of_link (link_symm (by simpa [equiv_chain] using h))
+  | u :: rest, v, w, h => by
+    simp only [equiv_chain, Bool.and_eq_true] at h
+    exact (chain_symm rest h.2).trans (Chain.of_link (link_symm h.1))
+
+theorem Chain.symm {v w : Value} (h : Chain v w) : Chain w v := by
+  obtain ⟨vs, h⟩ := h
+  exact chain_symm vs h
+
+open Classical in
+/-- The answers `qa` to the assumptions of the propositions of a class, given to all of it, and
+`false` to the other questions. -/
+noncomputable def classAns (qa : Question → Bool) : Question → Bool
+  | .assumption_holds P env p => decide (∃ env2 q, Chain (.PropV p env) (.PropV q env2) ∧
+      qa (.assumption_holds P env2 q) = true)
+  | .assumption_fails P env p => decide (∃ env2 q, Chain (.PropV p env) (.PropV q env2) ∧
+      qa (.assumption_fails P env2 q) = true)
+  | _ => false
+
+/-- The answers to the assumptions only, and `false` to the other questions. -/
+def guardAns (qa : Question → Bool) : Question → Bool
+  | .assumption_holds P env p => qa (.assumption_holds P env p)
+  | .assumption_fails P env p => qa (.assumption_fails P env p)
+  | _ => false
+
+theorem agree_guardAns (qa : Question → Bool) : AgreeGuard qa (guardAns qa) :=
+  ⟨fun _ _ _ => rfl, fun _ _ _ => rfl⟩
+
+/-- Guarded evaluation that returns with some answers to the assumptions returns alike with
+answers that hold of more of them. -/
+theorem eval_with_guard_mono {qa qa' : Question → Bool}
+    (hh : ∀ P env p, qa (.assumption_holds P env p) = true → qa' (.assumption_holds P env p) = true)
+    (hf : ∀ P env p, qa (.assumption_fails P env p) = true → qa' (.assumption_fails P env p) = true)
+    {P : Program} {n : Int} {env : Env} {e : Expr} {v : Value}
+    (h : eval_with O qa P true n env e = .Ok v) : eval_with O qa' P true n env e = .Ok v := by
+  rw [eval_with_congr (fun _ => agree_guardAns qa)] at h
+  rw [eval_with_congr (fun _ => agree_guardAns qa')]
+  refine eval_with_ok_mono (fun q hq => ?_) h
+  cases q <;> simp only [guardAns] at hq ⊢ <;> first | cases hq | exact hh _ _ _ hq | exact hf _ _ _ hq
+
+theorem apply_with_guard_mono {qa qa' : Question → Bool}
+    (hh : ∀ P env p, qa (.assumption_holds P env p) = true → qa' (.assumption_holds P env p) = true)
+    (hf : ∀ P env p, qa (.assumption_fails P env p) = true → qa' (.assumption_fails P env p) = true)
+    {P : Program} {n : Int} {f : Value} {vs : List Value} {v : Value}
+    (h : apply_with O qa P true n f vs = .Ok v) : apply_with O qa' P true n f vs = .Ok v := by
+  rw [apply_with_congr' (fun _ => agree_guardAns qa)] at h
+  rw [apply_with_congr' (fun _ => agree_guardAns qa')]
+  refine apply_with_ok_mono (fun q hq => ?_) h
+  cases q <;> simp only [guardAns] at hq ⊢ <;> first | cases hq | exact hh _ _ _ hq | exact hf _ _ _ hq
+
+theorem call_with_guard_mono {qa qa' : Question → Bool}
+    (hh : ∀ P env p, qa (.assumption_holds P env p) = true → qa' (.assumption_holds P env p) = true)
+    (hf : ∀ P env p, qa (.assumption_fails P env p) = true → qa' (.assumption_fails P env p) = true)
+    {P : Program} {n : Int} {f : Id} {tps : List Ty} {tenv : List TypeBinding} {vs : List Value}
+    {v : Value} (h : call_with O qa P true n f tps tenv vs = .Ok v) :
+    call_with O qa' P true n f tps tenv vs = .Ok v := by
+  rw [call_with_congr' (fun _ => agree_guardAns qa)] at h
+  rw [call_with_congr' (fun _ => agree_guardAns qa')]
+  refine call_with_ok_mono (fun q hq => ?_) h
+  cases q <;> simp only [guardAns] at hq ⊢ <;> first | cases hq | exact hh _ _ _ hq | exact hf _ _ _ hq
+
+theorem classAns_respects (hV : RespectsValues O) (qa : Question → Bool) :
+    (O.withAnswers (classAns qa)).Respects := by
+  cases hV
+  constructor <;> try (with_unfolding_all assumption)
+  · intro P env p env2 q
+    simp only [respects_assumption, Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true,
+      decide_eq_true_eq]
+    by_cases he : equiv_value (.PropV p env) (.PropV q env2) = true
+    · right
+      have hc := Chain.of_ev he
+      simp only [Oracle.withAnswers, classAns]
+      constructor <;> (congr 1; apply propext; constructor) <;>
+        rintro ⟨e0, q0, h0, h1⟩
+      · exact ⟨e0, q0, hc.symm.trans h0, h1⟩
+      · exact ⟨e0, q0, hc.trans h0, h1⟩
+      · exact ⟨e0, q0, hc.symm.trans h0, h1⟩
+      · exact ⟨e0, q0, hc.trans h0, h1⟩
+    · left; simpa using he
+  · intros; simp [respects_has_type, Oracle.withAnswers, classAns]
+
+theorem eval_withAnswers_eq (qa : Question → Bool) (P : Program) (g : Bool) (n : Int) (env : Env)
+    (e : Expr) : eval (O.withAnswers qa) P g n env e = eval_with O qa P g n env e := by
+  rw [← eval_with_answer, Oracle.answer_withAnswers, eval_with_withAnswers]
+
+theorem apply_withAnswers_eq (qa : Question → Bool) (P : Program) (g : Bool) (n : Int) (f : Value)
+    (vs : List Value) : apply (O.withAnswers qa) P g n f vs = apply_with O qa P g n f vs := by
+  rw [← apply_with_answer', Oracle.answer_withAnswers, apply_with_withAnswers]
+
+theorem call_withAnswers_eq (qa : Question → Bool) (P : Program) (g : Bool) (n : Int) (f : Id)
+    (tps : List Ty) (tenv : List TypeBinding) (vs : List Value) :
+    call (O.withAnswers qa) P g n f tps tenv vs = call_with O qa P g n f tps tenv vs := by
+  rw [← call_with_answer', Oracle.answer_withAnswers, call_with_withAnswers]
+
+theorem RR.ok_r {α β : Type} {R : α → β → Prop} {r : Result α} {s : Result β} {b : β}
+    (h : RR R r s) (e : s = .Ok b) : ∃ a, r = .Ok a ∧ R a b := by
+  subst e; cases r <;> simp only [RR] at h
+  exact ⟨_, rfl, h⟩
+
+/-- Answers to the assumptions that hold, from left to right, where they hold of a proposition
+of the class. -/
+def GuardFw (qa qa' : Question → Bool) : Prop :=
+  (∀ P env p env2 q, Chain (.PropV p env) (.PropV q env2) →
+    qa (.assumption_holds P env p) = true → qa' (.assumption_holds P env2 q) = true) ∧
+  (∀ P env p env2 q, Chain (.PropV p env) (.PropV q env2) →
+    qa (.assumption_fails P env p) = true → qa' (.assumption_fails P env2 q) = true)
+
+theorem GuardFw.up {qa qa' : Question → Bool} (_ : GuardFw qa qa') :
+    (∀ P env p, qa (.assumption_holds P env p) = true →
+      classAns qa (.assumption_holds P env p) = true) ∧
+    (∀ P env p, qa (.assumption_fails P env p) = true →
+      classAns qa (.assumption_fails P env p) = true) :=
+  ⟨fun P env p h => by simp only [classAns, decide_eq_true_eq]; exact ⟨env, p, Chain.refl _, h⟩,
+    fun P env p h => by simp only [classAns, decide_eq_true_eq]; exact ⟨env, p, Chain.refl _, h⟩⟩
+
+theorem GuardFw.down {qa qa' : Question → Bool} (H : GuardFw qa qa') :
+    (∀ P env p, classAns qa (.assumption_holds P env p) = true →
+      qa' (.assumption_holds P env p) = true) ∧
+    (∀ P env p, classAns qa (.assumption_fails P env p) = true →
+      qa' (.assumption_fails P env p) = true) :=
+  ⟨fun P env p h => by
+    simp only [classAns, decide_eq_true_eq] at h
+    obtain ⟨e0, q0, hc, h0⟩ := h
+    exact H.1 P e0 q0 env p hc.symm h0,
+  fun P env p h => by
+    simp only [classAns, decide_eq_true_eq] at h
+    obtain ⟨e0, q0, hc, h0⟩ := h
+    exact H.2 P e0 q0 env p hc.symm h0⟩
+
+/-- Answers to the assumptions that hold, from right to left, where they hold of a proposition
+of the class. -/
+def GuardBw (qa qa' : Question → Bool) : Prop :=
+  (∀ P env p env2 q, Chain (.PropV p env) (.PropV q env2) →
+    qa' (.assumption_holds P env2 q) = true → qa (.assumption_holds P env p) = true) ∧
+  (∀ P env p env2 q, Chain (.PropV p env) (.PropV q env2) →
+    qa' (.assumption_fails P env2 q) = true → qa (.assumption_fails P env p) = true)
+
+theorem GuardBw.fw {qa qa' : Question → Bool} (H : GuardBw qa qa') : GuardFw qa' qa :=
+  ⟨fun P env p env2 q hc h => H.1 P env2 q env p hc.symm h,
+    fun P env p env2 q hc h => H.2 P env2 q env p hc.symm h⟩
 
 section
-variable {O : Oracle} {P : Program}
+variable {P : Program}
 
-/-- Evaluation gives equivalent results to two expressions that match, in environments that give
-equivalent values to the variables that the match pairs. -/
-theorem eval_rr (hV : RespectsValues O) (n : Int) {e f : Expr} {rho : List IdPair}
-    {v1 v2 : List Binding} (tys : List TypeBinding) (h : G rho v1 v2 (pair_expr rho e f)) :
-    RR EV (eval O P n (.Env tys v1) e) (eval O P n (.Env tys v2) f) := by
-  have := eval_respects_k (P := P) hV.mute _ n (Nat.le_refl _) e f rho v1 v2 tys h
-  rwa [eval_mute] at this
+/-- Guarded evaluation of two expressions that match, in environments that give equivalent values
+to the variables that the match pairs: where the left one returns with some answers, the right
+one returns an equivalent value with answers that hold of more of the classes of assumptions. -/
+theorem eval_fw (hV : RespectsValues O) {qa qa' : Question → Bool} (H : GuardFw qa qa')
+    (n : Int) {e f : Expr} {rho : List IdPair} {v1 v2 : List Binding} (tys : List TypeBinding)
+    (h : G rho v1 v2 (pair_expr rho e f)) {v : Value}
+    (hv : eval_with O qa P true n (.Env tys v1) e = .Ok v) :
+    ∃ w, eval_with O qa' P true n (.Env tys v2) f = .Ok w ∧ EV v w := by
+  have h1 := eval_with_guard_mono H.up.1 H.up.2 hv
+  have hrr := eval_respects_k (P := P) (gd := true) (classAns_respects hV qa) _ n (Nat.le_refl _)
+    e f rho v1 v2 tys h
+  rw [eval_withAnswers_eq, eval_withAnswers_eq] at hrr
+  obtain ⟨w, hw, hvw⟩ := hrr.ok h1
+  exact ⟨w, eval_with_guard_mono H.down.1 H.down.2 hw, hvw⟩
 
-theorem apply_rr' (hV : RespectsValues O) (n : Int) {f g : Value} {vs ws : List Value}
-    (hf : EV f g) (hv : EVs vs ws) : RR EV (apply O P n f vs) (apply O P n g ws) := by
-  have := (eqr_iff _ _).1 (apply_respects (P := P) hV.mute n hf hv)
-  rwa [apply_mute] at this
+/-- Where the right one returns, the left one returns an equivalent value. -/
+theorem eval_bw (hV : RespectsValues O) {qa qa' : Question → Bool} (H : GuardBw qa qa')
+    (n : Int) {e f : Expr} {rho : List IdPair} {v1 v2 : List Binding} (tys : List TypeBinding)
+    (h : G rho v1 v2 (pair_expr rho e f)) {w : Value}
+    (hw : eval_with O qa' P true n (.Env tys v2) f = .Ok w) :
+    ∃ v, eval_with O qa P true n (.Env tys v1) e = .Ok v ∧ EV v w := by
+  have h1 := eval_with_guard_mono H.fw.up.1 H.fw.up.2 hw
+  have hrr := eval_respects_k (P := P) (gd := true) (classAns_respects hV qa') _ n (Nat.le_refl _)
+    e f rho v1 v2 tys h
+  rw [eval_withAnswers_eq, eval_withAnswers_eq] at hrr
+  obtain ⟨v, hv, hvw⟩ := hrr.ok_r h1
+  exact ⟨v, eval_with_guard_mono H.fw.down.1 H.fw.down.2 hv, hvw⟩
 
-theorem call_rr' (hV : RespectsValues O) (n : Int) (f : Id) (tps : List Ty)
-    (tenv : List TypeBinding) {vs ws : List Value} (hv : EVs vs ws) :
-    RR EV (call O P n f tps tenv vs) (call O P n f tps tenv ws) := by
-  have := (eqr_iff _ _).1 (call_respects (P := P) hV.mute n f tps tenv hv)
-  rwa [call_mute] at this
+theorem apply_fw (hV : RespectsValues O) {qa qa' : Question → Bool} (H : GuardFw qa qa')
+    (n : Int) {f g : Value} {vs ws : List Value} (hf : EV f g) (hvs : EVs vs ws) {v : Value}
+    (hv : apply_with O qa P true n f vs = .Ok v) :
+    ∃ w, apply_with O qa' P true n g ws = .Ok w ∧ EV v w := by
+  have h1 := apply_with_guard_mono H.up.1 H.up.2 hv
+  have hrr := (eqr_iff _ _).1 (apply_respects (P := P) (gd := true) (classAns_respects hV qa) n hf hvs)
+  rw [apply_withAnswers_eq, apply_withAnswers_eq] at hrr
+  obtain ⟨w, hw, hvw⟩ := hrr.ok h1
+  exact ⟨w, apply_with_guard_mono H.down.1 H.down.2 hw, hvw⟩
+
+theorem apply_bw (hV : RespectsValues O) {qa qa' : Question → Bool} (H : GuardBw qa qa')
+    (n : Int) {f g : Value} {vs ws : List Value} (hf : EV f g) (hvs : EVs vs ws) {w : Value}
+    (hw : apply_with O qa' P true n g ws = .Ok w) :
+    ∃ v, apply_with O qa P true n f vs = .Ok v ∧ EV v w := by
+  have h1 := apply_with_guard_mono H.fw.up.1 H.fw.up.2 hw
+  have hrr := (eqr_iff _ _).1 (apply_respects (P := P) (gd := true) (classAns_respects hV qa') n hf hvs)
+  rw [apply_withAnswers_eq, apply_withAnswers_eq] at hrr
+  obtain ⟨v, hv, hvw⟩ := hrr.ok_r h1
+  exact ⟨v, apply_with_guard_mono H.fw.down.1 H.fw.down.2 hv, hvw⟩
+
+theorem call_fw (hV : RespectsValues O) {qa qa' : Question → Bool} (H : GuardFw qa qa')
+    (n : Int) (f : Id) (tps : List Ty) (tenv : List TypeBinding) {vs ws : List Value}
+    (hvs : EVs vs ws) {v : Value} (hv : call_with O qa P true n f tps tenv vs = .Ok v) :
+    ∃ w, call_with O qa' P true n f tps tenv ws = .Ok w ∧ EV v w := by
+  have h1 := call_with_guard_mono H.up.1 H.up.2 hv
+  have hrr := (eqr_iff _ _).1
+    (call_respects (P := P) (gd := true) (classAns_respects hV qa) n f tps tenv hvs)
+  rw [call_withAnswers_eq, call_withAnswers_eq] at hrr
+  obtain ⟨w, hw, hvw⟩ := hrr.ok h1
+  exact ⟨w, call_with_guard_mono H.down.1 H.down.2 hw, hvw⟩
+
+theorem call_bw (hV : RespectsValues O) {qa qa' : Question → Bool} (H : GuardBw qa qa')
+    (n : Int) (f : Id) (tps : List Ty) (tenv : List TypeBinding) {vs ws : List Value}
+    (hvs : EVs vs ws) {w : Value} (hw : call_with O qa' P true n f tps tenv ws = .Ok w) :
+    ∃ v, call_with O qa P true n f tps tenv vs = .Ok v ∧ EV v w := by
+  have h1 := call_with_guard_mono H.fw.up.1 H.fw.up.2 hw
+  have hrr := (eqr_iff _ _).1
+    (call_respects (P := P) (gd := true) (classAns_respects hV qa') n f tps tenv hvs)
+  rw [call_withAnswers_eq, call_withAnswers_eq] at hrr
+  obtain ⟨v, hv, hvw⟩ := hrr.ok_r h1
+  exact ⟨v, call_with_guard_mono H.fw.down.1 H.fw.down.2 hv, hvw⟩
 
 end
 
@@ -136,6 +344,10 @@ def QE : Question → Question → Prop
     P = P' ∧ tys = tys' ∧ GE v1 v2 e f
   | .fails P (.Env tys v1) e, .fails P' (.Env tys' v2) f => P = P' ∧ tys = tys' ∧ GE v1 v2 e f
   | .ext_equal P a b, .ext_equal P' a' b' => P = P' ∧ EV a a' ∧ EV b b'
+  | .assumption_holds P env p, .assumption_holds P' env' q =>
+    P = P' ∧ Chain (.PropV p env) (.PropV q env')
+  | .assumption_fails P env p, .assumption_fails P' env' q =>
+    P = P' ∧ Chain (.PropV p env) (.PropV q env')
   | .has_shape P (.Env tys _) v t, .has_shape P' (.Env tys' _) w u =>
     P = P' ∧ tys = tys' ∧ EV v w ∧ t = u
   | .function_has_shape P (.Env tys _) f ts t, .function_has_shape P' (.Env tys' _) g us u =>

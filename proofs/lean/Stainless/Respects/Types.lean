@@ -116,32 +116,32 @@ theorem sim_has_type (hO : O.Sound) (hV : RespectsValues O) {P : Program} {env :
     unfold pair_type at hg; split at hg <;> try exact (G.not_none hg).elim
     apply eqv_elim _ _ hv
     case set =>
-      intro _ xs ys hxs; simp only [Oracle.rhsWith]
+      intro _ _ xs ys htu hxs; simp only [Oracle.rhsWith]
       obtain ⟨zs, hzs, -⟩ := id hg
       refine Imp.and (Imp.of_eq (decide_iff ?_)) (Imp.and (Hpos H ⟨rfl, rfl, hxs, rho, hg⟩)
         (imp_distinct hV hxs))
-      simp only [env_types]; rw [resolve_type_eq hO _ hzs]
+      simp only [env_types]; rw [resolve_type_eq hO _ hzs, htu]
     all_goals other_shapes
   case BagType a =>
     unfold pair_type at hg; split at hg <;> try exact (G.not_none hg).elim
     apply eqv_elim _ _ hv
     case bag =>
-      intro _ xs ys hxs; simp only [Oracle.rhsWith]
+      intro _ _ xs ys htu hxs; simp only [Oracle.rhsWith]
       obtain ⟨zs, hzs, -⟩ := id hg
       refine Imp.and (Imp.of_eq (decide_iff ?_)) (Imp.and (Hpos H ⟨rfl, rfl, hxs, rho, hg⟩)
         (imp_distinct hV (bag_elems_ev hxs)))
-      simp only [env_types]; rw [resolve_type_eq hO _ hzs]
+      simp only [env_types]; rw [resolve_type_eq hO _ hzs, htu]
     all_goals other_shapes
   case MapType a b =>
     unfold pair_type at hg; split at hg <;> try exact (G.not_none hg).elim
     rw [G.join_iff] at hg
     apply eqv_elim _ _ hv
     case map =>
-      intro _ _ xs ys x y hxs hxy; simp only [Oracle.rhsWith]
+      intro _ _ _ _ xs ys x y hk ht hxs hxy; simp only [Oracle.rhsWith]
       obtain ⟨zs, hzs, -⟩ := hg.1
       obtain ⟨zs', hzs', -⟩ := hg.2
       refine Imp.and (Imp.of_eq ?_) ?_
-      · simp only [env_types, resolve_type_eq hO _ hzs, resolve_type_eq hO _ hzs']; rfl
+      · simp only [env_types, resolve_type_eq hO _ hzs, resolve_type_eq hO _ hzs', hk, ht]; rfl
       exact Imp.and (Hpos H ⟨rfl, rfl, hxy, rho, hg.2⟩)
         (Imp.and (Hpos H ⟨rfl, rfl, hxs, ⟨rho, hg.1⟩, ⟨rho, hg.2⟩⟩)
           (imp_distinct hV (map_keys_ev hxs)))
