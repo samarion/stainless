@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Stainless.Instance.Operators
 import Stainless.Instance.Resolve
+import Stainless.Instance.Free
 
 /-!
 # The same up to type instantiation: evaluation
@@ -38,7 +39,7 @@ theorem VRT.same {ids : List Id} {vs ws : List Value} {bs bs' : List Binding} (h
 /-! ### Evaluation to a value of a shape -/
 
 section
-variable {O : Oracle} {P : Program} {n : Int}
+variable {O : Oracle} {P : Program} {gd : Bool} {n : Int}
 
 /-- Two values that are the same up to type instantiation are the same, or the goal is about a
 function that is stuck on values that hold other values. -/
@@ -49,59 +50,59 @@ macro "by_scalar " hw:ident v:ident w:ident : tactic => `(tactic| (
       repeat' (first | exact trivial | split)
   subst hvw))
 
-theorem eqv_bool {E E' : Env} {a a' : Expr} (h : RR EV (eval O P n E a) (eval O P n E' a')) :
-    RR Eq (eval_bool O P n E a) (eval_bool O P n E' a') := by
+theorem eqv_bool {E E' : Env} {a a' : Expr} (h : RR EV (eval O P gd n E a) (eval O P gd n E' a')) :
+    RR Eq (eval_bool O P gd n E a) (eval_bool O P gd n E' a') := by
   rw [eval_bool, eval_bool]
   rr_step' h with v w hw
   by_scalar hw v w
   exact RR.refl (fun _ => rfl) _
 
-theorem eqv_int {E E' : Env} {a a' : Expr} (h : RR EV (eval O P n E a) (eval O P n E' a')) :
-    RR Eq (eval_int O P n E a) (eval_int O P n E' a') := by
+theorem eqv_int {E E' : Env} {a a' : Expr} (h : RR EV (eval O P gd n E a) (eval O P gd n E' a')) :
+    RR Eq (eval_int O P gd n E a) (eval_int O P gd n E' a') := by
   rw [eval_int, eval_int]
   rr_step' h with v w hw
   by_scalar hw v w
   exact RR.refl (fun _ => rfl) _
 
-theorem eqv_rm {E E' : Env} {a a' : Expr} (h : RR EV (eval O P n E a) (eval O P n E' a')) :
-    RR Eq (eval_rm O P n E a) (eval_rm O P n E' a') := by
+theorem eqv_rm {E E' : Env} {a a' : Expr} (h : RR EV (eval O P gd n E a) (eval O P gd n E' a')) :
+    RR Eq (eval_rm O P gd n E a) (eval_rm O P gd n E' a') := by
   rw [eval_rm, eval_rm]
   rr_step' h with v w hw
   by_scalar hw v w
   exact RR.refl (fun _ => rfl) _
 
-theorem eqv_string {E E' : Env} {a a' : Expr} (h : RR EV (eval O P n E a) (eval O P n E' a')) :
-    RR Eq (eval_string O P n E a) (eval_string O P n E' a') := by
+theorem eqv_string {E E' : Env} {a a' : Expr} (h : RR EV (eval O P gd n E a) (eval O P gd n E' a')) :
+    RR Eq (eval_string O P gd n E a) (eval_string O P gd n E' a') := by
   rw [eval_string, eval_string]
   rr_step' h with v w hw
   by_scalar hw v w
   exact RR.refl (fun _ => rfl) _
 
-theorem eqv_index {E E' : Env} {a a' : Expr} (h : RR EV (eval O P n E a) (eval O P n E' a')) :
-    RR Eq (eval_index O P n E a) (eval_index O P n E' a') := by
+theorem eqv_index {E E' : Env} {a a' : Expr} (h : RR EV (eval O P gd n E a) (eval O P gd n E' a')) :
+    RR Eq (eval_index O P gd n E a) (eval_index O P gd n E' a') := by
   rw [eval_index, eval_index]
   rr_step' h with v w hw
   by_scalar hw v w
   exact RR.refl (fun _ => rfl) _
 
-theorem eqv_set {E E' : Env} {a a' : Expr} (h : RR EV (eval O P n E a) (eval O P n E' a')) :
-    RR EV (eval_set O P n E a) (eval_set O P n E' a') := by
+theorem eqv_set {E E' : Env} {a a' : Expr} (h : RR EV (eval O P gd n E a) (eval O P gd n E' a')) :
+    RR EV (eval_set O P gd n E a) (eval_set O P gd n E' a') := by
   rw [eval_set, eval_set]
   rr_step h with w hw
   apply eqv_elim _ _ hw <;> intros <;> first
     | exact RR.refl_ev _
     | exact ev_set ‹_› ‹_›
 
-theorem eqv_bag {E E' : Env} {a a' : Expr} (h : RR EV (eval O P n E a) (eval O P n E' a')) :
-    RR EV (eval_bag O P n E a) (eval_bag O P n E' a') := by
+theorem eqv_bag {E E' : Env} {a a' : Expr} (h : RR EV (eval O P gd n E a) (eval O P gd n E' a')) :
+    RR EV (eval_bag O P gd n E a) (eval_bag O P gd n E' a') := by
   rw [eval_bag, eval_bag]
   rr_step h with w hw
   apply eqv_elim _ _ hw <;> intros <;> first
     | exact RR.refl_ev _
     | exact ev_bag ‹_› ‹_›
 
-theorem eqv_array {E E' : Env} {a a' : Expr} (h : RR EV (eval O P n E a) (eval O P n E' a')) :
-    RR EVs (eval_array O P n E a) (eval_array O P n E' a') := by
+theorem eqv_array {E E' : Env} {a a' : Expr} (h : RR EV (eval O P gd n E a) (eval O P gd n E' a')) :
+    RR EVs (eval_array O P gd n E a) (eval_array O P gd n E' a') := by
   rw [eval_array, eval_array]
   rr_step h with w hw
   apply eqv_elim _ _ hw <;> intros <;> first
@@ -115,9 +116,9 @@ variable {S : Scope} {tys₁ tys₂ : List TypeBinding} {v1 v2 : List Binding}
 
 theorem eqv_list : ∀ (es fs : List Expr),
     (∀ e ∈ es, ∀ f, ER S tys₁ e tys₂ f →
-      RR EV (eval O P n (.Env tys₁ v1) e) (eval O P n (.Env tys₂ v2) f)) →
+      RR EV (eval O P gd n (.Env tys₁ v1) e) (eval O P gd n (.Env tys₂ v2) f)) →
     ERs S tys₁ es tys₂ fs →
-    RR EVs (eval_list O P n (.Env tys₁ v1) es) (eval_list O P n (.Env tys₂ v2) fs)
+    RR EVs (eval_list O P gd n (.Env tys₁ v1) es) (eval_list O P gd n (.Env tys₂ v2) fs)
   | _, _, _, .nil => by rw [eval_list, eval_list]; simp [RR, EVs]
   | _, _, ih, .cons h1 h2 => by
     rw [eval_list, eval_list]
@@ -127,9 +128,9 @@ theorem eqv_list : ∀ (es fs : List Expr),
 
 theorem eqv_and : ∀ (es fs : List Expr),
     (∀ e ∈ es, ∀ f, ER S tys₁ e tys₂ f →
-      RR EV (eval O P n (.Env tys₁ v1) e) (eval O P n (.Env tys₂ v2) f)) →
+      RR EV (eval O P gd n (.Env tys₁ v1) e) (eval O P gd n (.Env tys₂ v2) f)) →
     ERs S tys₁ es tys₂ fs →
-    RR EV (eval_and O P n (.Env tys₁ v1) es) (eval_and O P n (.Env tys₂ v2) fs)
+    RR EV (eval_and O P gd n (.Env tys₁ v1) es) (eval_and O P gd n (.Env tys₂ v2) fs)
   | _, _, _, .nil => by rw [eval_and, eval_and]; exact RR.refl_ev _
   | _, _, ih, .cons h1 h2 => by
     rw [eval_and, eval_and]
@@ -141,9 +142,9 @@ theorem eqv_and : ∀ (es fs : List Expr),
 
 theorem eqv_or : ∀ (es fs : List Expr),
     (∀ e ∈ es, ∀ f, ER S tys₁ e tys₂ f →
-      RR EV (eval O P n (.Env tys₁ v1) e) (eval O P n (.Env tys₂ v2) f)) →
+      RR EV (eval O P gd n (.Env tys₁ v1) e) (eval O P gd n (.Env tys₂ v2) f)) →
     ERs S tys₁ es tys₂ fs →
-    RR EV (eval_or O P n (.Env tys₁ v1) es) (eval_or O P n (.Env tys₂ v2) fs)
+    RR EV (eval_or O P gd n (.Env tys₁ v1) es) (eval_or O P gd n (.Env tys₂ v2) fs)
   | _, _, _, .nil => by rw [eval_or, eval_or]; exact RR.refl_ev _
   | _, _, ih, .cons h1 h2 => by
     rw [eval_or, eval_or]
@@ -157,12 +158,12 @@ theorem eqv_bag_entries (hR : RespectsInstances O) :
     ∀ (es fs : List ExprPair) (acc acc' : List BagEntry),
     (∀ a b, ExprPair.ExprPair a b ∈ es →
       (∀ f, ER S tys₁ a tys₂ f →
-        RR EV (eval O P n (.Env tys₁ v1) a) (eval O P n (.Env tys₂ v2) f)) ∧
+        RR EV (eval O P gd n (.Env tys₁ v1) a) (eval O P gd n (.Env tys₂ v2) f)) ∧
       (∀ f, ER S tys₁ b tys₂ f →
-        RR EV (eval O P n (.Env tys₁ v1) b) (eval O P n (.Env tys₂ v2) f))) →
+        RR EV (eval O P gd n (.Env tys₁ v1) b) (eval O P gd n (.Env tys₂ v2) f))) →
     EPs S tys₁ es tys₂ fs → EB acc acc' →
-    RR EB (eval_bag_entries O P n (.Env tys₁ v1) acc es)
-      (eval_bag_entries O P n (.Env tys₂ v2) acc' fs)
+    RR EB (eval_bag_entries O P gd n (.Env tys₁ v1) acc es)
+      (eval_bag_entries O P gd n (.Env tys₂ v2) acc' fs)
   | _, _, _, _, _, .nil, ha => by rw [eval_bag_entries, eval_bag_entries]; exact ha
   | _, _, acc, acc', ih, .cons hk hc hr, ha => by
     rw [eval_bag_entries, eval_bag_entries]
@@ -177,12 +178,12 @@ theorem eqv_map_entries (hR : RespectsInstances O) :
     ∀ (es fs : List ExprPair) (acc acc' : List MapEntry),
     (∀ a b, ExprPair.ExprPair a b ∈ es →
       (∀ f, ER S tys₁ a tys₂ f →
-        RR EV (eval O P n (.Env tys₁ v1) a) (eval O P n (.Env tys₂ v2) f)) ∧
+        RR EV (eval O P gd n (.Env tys₁ v1) a) (eval O P gd n (.Env tys₂ v2) f)) ∧
       (∀ f, ER S tys₁ b tys₂ f →
-        RR EV (eval O P n (.Env tys₁ v1) b) (eval O P n (.Env tys₂ v2) f))) →
+        RR EV (eval O P gd n (.Env tys₁ v1) b) (eval O P gd n (.Env tys₂ v2) f))) →
     EPs S tys₁ es tys₂ fs → EM acc acc' →
-    RR EM (eval_map_entries O P n (.Env tys₁ v1) acc es)
-      (eval_map_entries O P n (.Env tys₂ v2) acc' fs)
+    RR EM (eval_map_entries O P gd n (.Env tys₁ v1) acc es)
+      (eval_map_entries O P gd n (.Env tys₂ v2) acc' fs)
   | _, _, _, _, _, .nil, ha => by rw [eval_map_entries, eval_map_entries]; exact ha
   | _, _, acc, acc', ih, .cons hk hc hr, ha => by
     rw [eval_map_entries, eval_map_entries]
@@ -194,9 +195,9 @@ theorem eqv_map_entries (hR : RespectsInstances O) :
 
 theorem eqv_entries : ∀ (es fs : List ArrayEntry),
     (∀ i e, ArrayEntry.ArrayEntry i e ∈ es → ∀ f, ER S tys₁ e tys₂ f →
-      RR EV (eval O P n (.Env tys₁ v1) e) (eval O P n (.Env tys₂ v2) f)) →
+      RR EV (eval O P gd n (.Env tys₁ v1) e) (eval O P gd n (.Env tys₂ v2) f)) →
     AEs S tys₁ es tys₂ fs →
-    RR EE (eval_entries O P n (.Env tys₁ v1) es) (eval_entries O P n (.Env tys₂ v2) fs)
+    RR EE (eval_entries O P gd n (.Env tys₁ v1) es) (eval_entries O P gd n (.Env tys₂ v2) fs)
   | _, _, _, .nil => by rw [eval_entries, eval_entries]; exact trivial
   | _, _, ih, .cons he hes => by
     rw [eval_entries, eval_entries]
@@ -209,14 +210,14 @@ end
 /-! ### Applications, calls and constructors -/
 
 section
-variable {O : Oracle} {P : Program} {n : Int} (hO : O.Sound)
+variable {O : Oracle} {P : Program} {gd : Bool} {n : Int} (hO : O.Sound)
   (hpred : 0 < n → ∀ (e f : Expr) (S : Scope) (tys₁ tys₂ : List TypeBinding)
     (v1 v2 : List Binding), ER S tys₁ e tys₂ f → VRT S v1 v2 →
-    RR EV (eval O P (n - 1) (.Env tys₁ v1) e) (eval O P (n - 1) (.Env tys₂ v2) f))
+    RR EV (eval O P gd (n - 1) (.Env tys₁ v1) e) (eval O P gd (n - 1) (.Env tys₂ v2) f))
 include hpred
 
 theorem apply_rr {f g : Value} {vs ws : List Value} (hf : EV f g) (hv : EVs vs ws) :
-    RR EV (apply O P n f vs) (apply O P n g ws) := by
+    RR EV (apply O P gd n f vs) (apply O P gd n g ws) := by
   apply eqv_elim _ _ hf
   case scalar => intro v hs; cases v <;> simp [scalar] at hs <;> (unfold apply; exact trivial)
   case closure =>
@@ -239,7 +240,7 @@ theorem apply_rr {f g : Value} {vs ws : List Value} (hf : EV f g) (hv : EVs vs w
 
 theorem call_rr (f : Id) {tps₁ tps₂ : List Ty} {tenv₁ tenv₂ : List TypeBinding}
     (ht : TRs Scope.all tenv₁ tps₁ tenv₂ tps₂) {vs ws : List Value} (hv : EVs vs ws) :
-    RR EV (call O P n f tps₁ tenv₁ vs) (call O P n f tps₂ tenv₂ ws) := by
+    RR EV (call O P gd n f tps₁ tenv₁ vs) (call O P gd n f tps₂ tenv₂ ws) := by
   unfold call
   split
   · exact trivial
@@ -269,7 +270,7 @@ include hO in
 theorem construct_rr (c : Id) {tps₁ tps₂ : List Ty} {tys₁ tys₂ : List TypeBinding}
     (ht : TRs Scope.all tys₁ tps₁ tys₂ tps₂) (v1 v2 : List Binding) {vs ws : List Value}
     (hv : EVs vs ws) :
-    RR EV (construct O P n (.Env tys₁ v1) c tps₁ vs) (construct O P n (.Env tys₂ v2) c tps₂ ws) := by
+    RR EV (construct O P gd n (.Env tys₁ v1) c tps₁ vs) (construct O P gd n (.Env tys₂ v2) c tps₂ ws) := by
   unfold construct
   cases P with
   | Program fs cs ss is eq _ =>
@@ -347,27 +348,27 @@ theorem patterns_length_eq : ∀ {S : Scope} {tys₁ tys₂ : List TypeBinding} 
   | _, _, _, _, _, .cons _ h => by simp [patterns_length, patterns_length_eq h]
 
 section
-variable {O : Oracle} {P : Program} {n : Int} (hO : O.Sound) (hR : RespectsInstances O)
+variable {O : Oracle} {P : Program} {gd : Bool} {n : Int} (hO : O.Sound) (hR : RespectsInstances O)
   (hpred : 0 < n → ∀ (e f : Expr) (S : Scope) (tys₁ tys₂ : List TypeBinding)
     (v1 v2 : List Binding), ER S tys₁ e tys₂ f → VRT S v1 v2 →
-    RR EV (eval O P (n - 1) (.Env tys₁ v1) e) (eval O P (n - 1) (.Env tys₂ v2) f))
+    RR EV (eval O P gd (n - 1) (.Env tys₁ v1) e) (eval O P gd (n - 1) (.Env tys₂ v2) f))
   (Sz : Nat) (ih : ∀ e : Expr, sizeOf e < Sz → ∀ (f : Expr) (S : Scope)
     (tys₁ tys₂ : List TypeBinding) (v1 v2 : List Binding), ER S tys₁ e tys₂ f → VRT S v1 v2 →
-    RR EV (eval O P n (.Env tys₁ v1) e) (eval O P n (.Env tys₂ v2) f))
+    RR EV (eval O P gd n (.Env tys₁ v1) e) (eval O P gd n (.Env tys₂ v2) f))
 include hR hpred ih
 
 /-- What `match_all` proves of a pattern. -/
-def MatchP (O : Oracle) (P : Program) (n : Int) (p : Pattern) : Prop :=
+def MatchP (O : Oracle) (P : Program) (gd : Bool) (n : Int) (p : Pattern) : Prop :=
   ∀ q S tys₁ tys₂ v1 v2 v w, PT S tys₁ p tys₂ q → VRT S v1 v2 → EV v w →
-    RR (MR (pbinders p)) (match_pattern O P n (.Env tys₁ v1) v p)
-      (match_pattern O P n (.Env tys₂ v2) w q)
+    RR (MR (pbinders p)) (match_pattern O P gd n (.Env tys₁ v1) v p)
+      (match_pattern O P gd n (.Env tys₂ v2) w q)
 
 omit hR hpred ih in
-theorem match_patterns_rr : ∀ (ps : List Pattern), (∀ p ∈ ps, MatchP O P n p) →
+theorem match_patterns_rr : ∀ (ps : List Pattern), (∀ p ∈ ps, MatchP O P gd n p) →
     ∀ (qs : List Pattern) (S : Scope) (tys₁ tys₂ : List TypeBinding) (v1 v2 : List Binding)
       (vs ws : List Value), PTs S tys₁ ps tys₂ qs → VRT S v1 v2 → EVs vs ws →
-    RR (MR (pbinders_all ps)) (match_patterns O P n (.Env tys₁ v1) vs ps)
-      (match_patterns O P n (.Env tys₂ v2) ws qs)
+    RR (MR (pbinders_all ps)) (match_patterns O P gd n (.Env tys₁ v1) vs ps)
+      (match_patterns O P gd n (.Env tys₂ v2) ws qs)
   | [], _, _, _, _, _, _, _, [], [], .nil, _, _ => by
     rw [match_patterns, match_patterns]
     simp only [RR, MR]; intro S u1 u2 hr
@@ -400,10 +401,10 @@ theorem match_patterns_rr : ∀ (ps : List Pattern), (∀ p ∈ ps, MatchP O P n
           exact (hm _ _ _ (hk S0 u1 u2 hr0)).mono fun x hx => Scope.binds_append hx
 
 omit hR hpred ih in
-theorem match_any_rr : ∀ (ps : List Pattern), (∀ p ∈ ps, MatchP O P n p) →
+theorem match_any_rr : ∀ (ps : List Pattern), (∀ p ∈ ps, MatchP O P gd n p) →
     ∀ (qs : List Pattern) (S : Scope) (tys₁ tys₂ : List TypeBinding) (v1 v2 : List Binding)
       (v w : Value), PTs S tys₁ ps tys₂ qs → VRT S v1 v2 → EV v w →
-    RR Eq (match_any O P n (.Env tys₁ v1) v ps) (match_any O P n (.Env tys₂ v2) w qs)
+    RR Eq (match_any O P gd n (.Env tys₁ v1) v ps) (match_any O P gd n (.Env tys₂ v2) w qs)
   | [], _, _, _, _, _, _, _, _, _, .nil, _, _ => by rw [match_any, match_any]; exact rfl
   | p :: ps, hp, _, S, tys₁, tys₂, v1, v2, v, w, .cons h1 h2, hr, hv => by
     rw [match_any, match_any]
@@ -413,10 +414,10 @@ theorem match_any_rr : ∀ (ps : List Pattern), (∀ p ∈ ps, MatchP O P n p) �
         h2 hr hv
     · exact rfl
 
-theorem match_all : ∀ (k : Nat) (p : Pattern), sizeOf p < k → sizeOf p < Sz → MatchP O P n p
+theorem match_all : ∀ (k : Nat) (p : Pattern), sizeOf p < k → sizeOf p < Sz → MatchP O P gd n p
   | 0, _, hk, _ => absurd hk (by omega)
   | k + 1, p, hk, hS => by
-    have hsub : ∀ ps : List Pattern, sizeOf ps < sizeOf p → ∀ a ∈ ps, MatchP O P n a :=
+    have hsub : ∀ ps : List Pattern, sizeOf ps < sizeOf p → ∀ a ∈ ps, MatchP O P gd n a :=
       fun ps hps a ha => match_all k a (by have := List.sizeOf_lt_of_mem ha; omega)
         (by have := List.sizeOf_lt_of_mem ha; omega)
     intro q S tys₁ tys₂ v1 v2 v w h hr hv
@@ -533,11 +534,11 @@ theorem rr_evts {r s : Result (List Value)} : RR EVs r s ↔ RR EVTs r s := by
   cases r <;> cases s <;> simp [RR, EVs, evts]
 
 section
-variable {O : Oracle} {P : Program} {n : Int} (hO : O.Sound) (hR : RespectsInstances O)
+variable {O : Oracle} {P : Program} {gd : Bool} {n : Int} (hO : O.Sound) (hR : RespectsInstances O)
   (hP : NoModel P)
   (hpred : 0 < n → ∀ (e f : Expr) (S : Scope) (tys₁ tys₂ : List TypeBinding)
     (v1 v2 : List Binding), ER S tys₁ e tys₂ f → VRT S v1 v2 →
-    RR EV (eval O P (n - 1) (.Env tys₁ v1) e) (eval O P (n - 1) (.Env tys₂ v2) f))
+    RR EV (eval O P gd (n - 1) (.Env tys₁ v1) e) (eval O P gd (n - 1) (.Env tys₂ v2) f))
 include hO hR hP hpred
 
 set_option hygiene false in
@@ -608,11 +609,11 @@ omit hO hP in
 results when no case applies, gives related results. -/
 theorem eval_cases_rr (Sz : Nat) (ih : ∀ e : Expr, sizeOf e < Sz → ∀ (f : Expr) (S : Scope)
     (tys₁ tys₂ : List TypeBinding) (v1 v2 : List Binding), ER S tys₁ e tys₂ f → VRT S v1 v2 →
-    RR EV (eval O P n (.Env tys₁ v1) e) (eval O P n (.Env tys₂ v2) f)) :
+    RR EV (eval O P gd n (.Env tys₁ v1) e) (eval O P gd n (.Env tys₂ v2) f)) :
     ∀ (cs ds : List MatchCase) (S : Scope) (tys₁ tys₂ : List TypeBinding) (v1 v2 : List Binding)
       (v w : Value) (r r' : Result Value), sizeOf cs < Sz → MCs S tys₁ cs tys₂ ds →
       VRT S v1 v2 → EV v w → RR EV r r' →
-      RR EV (eval_cases O P n (.Env tys₁ v1) v cs r) (eval_cases O P n (.Env tys₂ v2) w ds r')
+      RR EV (eval_cases O P gd n (.Env tys₁ v1) v cs r) (eval_cases O P gd n (.Env tys₂ v2) w ds r')
   | _, _, _, _, _, _, _, _, _, _, _, _, .nil, _, _, hr => by rw [eval_cases, eval_cases]; exact hr
   | .MatchCase p g r0 :: cs, .MatchCase q g2 s0 :: ds, S, tys₁, tys₂, v1, v2, v, w, r, r', hS,
       .cons hp hg hrhs hcs, hvr, hv, hr => by
@@ -641,10 +642,10 @@ set_option maxHeartbeats 8000000 in
 type instantiation, given that it does with the fuel `n - 1`. -/
 theorem eval_step : ∀ (e f : Expr) (S : Scope) (tys₁ tys₂ : List TypeBinding)
     (v1 v2 : List Binding), ER S tys₁ e tys₂ f → VRT S v1 v2 →
-    RR EV (eval O P n (.Env tys₁ v1) e) (eval O P n (.Env tys₂ v2) f) := by
+    RR EV (eval O P gd n (.Env tys₁ v1) e) (eval O P gd n (.Env tys₂ v2) f) := by
   suffices h : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ (f : Expr) (S : Scope)
       (tys₁ tys₂ : List TypeBinding) (v1 v2 : List Binding), ER S tys₁ e tys₂ f → VRT S v1 v2 →
-      RR EV (eval O P n (.Env tys₁ v1) e) (eval O P n (.Env tys₂ v2) f) from
+      RR EV (eval O P gd n (.Env tys₁ v1) e) (eval O P gd n (.Env tys₂ v2) f) from
     fun e => h _ e (Nat.lt_succ_self _)
   intro s
   induction s with
@@ -662,15 +663,31 @@ theorem eval_step : ∀ (e f : Expr) (S : Scope) (tys₁ tys₂ : List TypeBindi
       rr_step ih_sub with g hg
       rr_step (eqv_list _ _ ih_list (by assumption)) with ws hws
       exact apply_rr hpred hg hws
-    case lambda_ hps hb => exact ev_closure hps hb hr
-    case forall_ => exact ev_prop h0 hr
-    case propAnd_ => exact ev_prop h0 hr
-    case propOr_ => exact ev_prop h0 hr
-    case propImplies_ => exact ev_prop h0 hr
-    case propNot_ => exact ev_prop h0 hr
-    case propEquals_ => exact ev_prop h0 hr
-    case propIf_ => exact ev_prop h0 hr
-    case extEquals_ => exact ev_prop h0 hr
+    case lambda_ hps hb => exact ev_closure hps hb (hr.capture h0)
+    case forall_ => exact ev_prop h0 (hr.capture h0)
+    case propAnd_ => exact ev_prop h0 (hr.capture h0)
+    case propOr_ => exact ev_prop h0 (hr.capture h0)
+    case propImplies_ => exact ev_prop h0 (hr.capture h0)
+    case propNot_ => exact ev_prop h0 (hr.capture h0)
+    case propEquals_ => exact ev_prop h0 (hr.capture h0)
+    case propIf_ => exact ev_prop h0 (hr.capture h0)
+    case extEquals_ => exact ev_prop h0 (hr.capture h0)
+    case extElementOfSet_ => exact ev_prop h0 (hr.capture h0)
+    case extSubsetOf_ => exact ev_prop h0 (hr.capture h0)
+    case propAssume_ hp hb =>
+      rename_i p1 p2 b1 b2
+      obtain ⟨e1, e2⟩ := hR.assumption P (.prop hp (hr.capture hp))
+      have e1' : O.assumption_holds P (capture (.Env tys₁ v1) _) _ =
+          O.assumption_holds P (capture (.Env tys₂ v2) _) _ := e1
+      have e2' : O.assumption_fails P (capture (.Env tys₁ v1) _) _ =
+          O.assumption_fails P (capture (.Env tys₂ v2) _) _ := e2
+      simp only [e1', e2']
+      split
+      · by_cases h1 : O.assumption_holds P (capture (.Env tys₂ v2) p2) p2 = true
+        · simp only [h1, dite_true, ite_true]; exact ih _ (by omega) _ _ _ _ _ _ hb hr
+        · simp only [h1, Bool.false_eq_true, dite_false, ite_false]
+          split <;> exact trivial
+      · exact ih _ (by omega) _ _ _ _ _ _ hb hr
     case uninterpretedCall_ =>
       rr_step' (eqv_list _ _ ih_list (by assumption)) with vs ws hws
       split
@@ -942,34 +959,34 @@ theorem eval_step : ∀ (e f : Expr) (S : Scope) (tys₁ tys₂ : List TypeBindi
 
 end
 
-theorem eval_instance_k {O : Oracle} {P : Program} (hO : O.Sound) (hR : RespectsInstances O)
+theorem eval_instance_k {O : Oracle} {P : Program} {gd : Bool} (hO : O.Sound) (hR : RespectsInstances O)
     (hP : NoModel P) : ∀ (k : Nat) (n : Int), n.toNat ≤ k → ∀ (e f : Expr) (S : Scope)
       (tys₁ tys₂ : List TypeBinding) (v1 v2 : List Binding), ER S tys₁ e tys₂ f → VRT S v1 v2 →
-      RR EV (eval O P n (.Env tys₁ v1) e) (eval O P n (.Env tys₂ v2) f)
+      RR EV (eval O P gd n (.Env tys₁ v1) e) (eval O P gd n (.Env tys₂ v2) f)
   | 0, _, _ => eval_step hO hR hP fun h => absurd h (by omega)
   | k + 1, n, _ => eval_step hO hR hP fun _ => eval_instance_k hO hR hP k (n - 1) (by omega)
 
 /-- Evaluation gives results that are the same up to type instantiation to two expressions that
 are, in environments that give such values to the variables in scope. -/
-theorem eval_instance {O : Oracle} {P : Program} (hO : O.Sound) (hR : RespectsInstances O)
+theorem eval_instance {O : Oracle} {P : Program} {gd : Bool} (hO : O.Sound) (hR : RespectsInstances O)
     (hP : NoModel P) (n : Int) {e f : Expr} {S : Scope} {tys₁ tys₂ : List TypeBinding}
     {v1 v2 : List Binding} (h : ER S tys₁ e tys₂ f) (hr : VRT S v1 v2) :
-    RR EVT (eval O P n (.Env tys₁ v1) e) (eval O P n (.Env tys₂ v2) f) :=
+    RR EVT (eval O P gd n (.Env tys₁ v1) e) (eval O P gd n (.Env tys₂ v2) f) :=
   rr_evt.1 (eval_instance_k hO hR hP _ n (Nat.le_refl _) e f S tys₁ tys₂ v1 v2 h hr)
 
 /-- Closures that are the same up to type instantiation have such results on such arguments. -/
-theorem apply_instance {O : Oracle} {P : Program} (hO : O.Sound) (hR : RespectsInstances O)
+theorem apply_instance {O : Oracle} {P : Program} {gd : Bool} (hO : O.Sound) (hR : RespectsInstances O)
     (hP : NoModel P) (n : Int) {f g : Value} {vs ws : List Value} (hf : EVT f g)
-    (hv : EVTs vs ws) : RR EVT (apply O P n f vs) (apply O P n g ws) :=
+    (hv : EVTs vs ws) : RR EVT (apply O P gd n f vs) (apply O P gd n g ws) :=
   rr_evt.1 (apply_rr (fun _ => eval_instance_k hO hR hP _ (n - 1) (Nat.le_refl _))
     (ev_iff.2 hf) (evs_iff.2 hv))
 
 /-- A function has results that are the same up to type instantiation at type arguments and on
 arguments that are. -/
-theorem call_instance {O : Oracle} {P : Program} (hO : O.Sound) (hR : RespectsInstances O)
+theorem call_instance {O : Oracle} {P : Program} {gd : Bool} (hO : O.Sound) (hR : RespectsInstances O)
     (hP : NoModel P) (n : Int) (f : Id) {tps₁ tps₂ : List Ty} {tenv₁ tenv₂ : List TypeBinding}
     (ht : TRs Scope.all tenv₁ tps₁ tenv₂ tps₂) {vs ws : List Value} (hv : EVTs vs ws) :
-    RR EVT (call O P n f tps₁ tenv₁ vs) (call O P n f tps₂ tenv₂ ws) :=
+    RR EVT (call O P gd n f tps₁ tenv₁ vs) (call O P gd n f tps₂ tenv₂ ws) :=
   rr_evt.1 (call_rr (fun _ => eval_instance_k hO hR hP _ (n - 1) (Nat.le_refl _)) f ht
     (evs_iff.2 hv))
 

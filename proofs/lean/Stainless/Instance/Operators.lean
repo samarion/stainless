@@ -146,6 +146,9 @@ structure RespectsInstances (O : Oracle) : Prop where
     EVT v w → O.bag_get P fuel xs v = O.bag_get P fuel ys w
   map_get : ∀ (P : Program) (fuel : Int) {xs ys : List MapEntry} {k l d e : Value}, EMT xs ys →
     EVT k l → EVT d e → RR EVT (O.map_get P fuel xs k d) (O.map_get P fuel ys l e)
+  assumption : ∀ (P : Program) {p q : Expr} {e1 e2 : Env}, EVT (.PropV p e1) (.PropV q e2) →
+    O.assumption_holds P e1 p = O.assumption_holds P e2 q ∧
+      O.assumption_fails P e1 p = O.assumption_fails P e2 q
 
 theorem strict1 {α : Type} {R : α → α → Prop} (hR : ∀ a, R a a) (g : Value → Result α)
     (hg : ∀ a, scalar a = false → g a = .Stuck) {a a' : Value} (ha : EV a a') :
