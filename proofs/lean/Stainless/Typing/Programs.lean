@@ -508,7 +508,7 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     obtain ⟨-, rfl⟩ := ctor_unique hc hbox
     cases vs with
     | nil =>
-      have := hv.rhs (Oracle.consistent_fill fun _ => false)
+      have := hv.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
       simp [Oracle.rhsWith] at this
     | cons v vs =>
       obtain ⟨h1, h2⟩ := paramsHaveTypes_cons.mp hv
@@ -516,7 +516,7 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
       | nil =>
         exact .cons (Prim.int.hasType_env ((hasType_typeParameter (lookup_T env)).mp h1)) .nil
       | cons _ _ =>
-        have := h2.rhs (Oracle.consistent_fill fun _ => false)
+        have := h2.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
         simp [Oracle.rhsWith] at this
   · simp only [List.mem_singleton, Prod.mk.injEq]
     rintro c xs As rhs ⟨rfl, rfl, rfl, rfl⟩

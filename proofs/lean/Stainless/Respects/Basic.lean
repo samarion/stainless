@@ -522,6 +522,37 @@ theorem guardEq_of_resp {qa qa' : Question → Bool} (hr : Respecting SA qa')
   ⟨(ha _ rfl).trans (hr _ _ (.inr ⟨rfl, hc⟩)), (ha _ rfl).trans (hr _ _ (.inr ⟨rfl, hc⟩))⟩
 
 open Classical in
+theorem chain_assumption {P : Program} {env env' : Env} {p p' : Expr} {qa : Question → Bool}
+    (hc : Chain (.PropV p env) (.PropV p' env'))
+    (f : Value → Bool) :
+    (∃ (vs : List Value) (env2 : Env) (q : Expr) (fuel : Int) (v : Value),
+      (equiv_chain (.PropV p env) vs (.PropV q env2) &&
+        (decide (eval_with O qa P true fuel env2 q = .Ok v) && f v)) = true) ↔
+    (∃ (vs : List Value) (env2 : Env) (q : Expr) (fuel : Int) (v : Value),
+      (equiv_chain (.PropV p' env') vs (.PropV q env2) &&
+        (decide (eval_with O qa P true fuel env2 q = .Ok v) && f v)) = true) := by
+  constructor
+  · rintro ⟨vs, env2, q, fuel, v, hh⟩
+    rw [Bool.and_eq_true] at hh
+    obtain ⟨ws, hw⟩ := hc.symm.trans ⟨vs, hh.1⟩
+    exact ⟨ws, env2, q, fuel, v, by rw [Bool.and_eq_true]; exact ⟨hw, hh.2⟩⟩
+  · rintro ⟨vs, env2, q, fuel, v, hh⟩
+    rw [Bool.and_eq_true] at hh
+    obtain ⟨ws, hw⟩ := hc.trans ⟨vs, hh.1⟩
+    exact ⟨ws, env2, q, fuel, v, by rw [Bool.and_eq_true]; exact ⟨hw, hh.2⟩⟩
+
+/-- Assumptions of propositions of a class have the same definitions. -/
+theorem rhs_sa (q q' : Question) (qa : Question → Bool) (h : SA q q') :
+    O.rhsWith qa q = O.rhsWith qa q' := by
+  rcases h with rfl | h
+  · rfl
+  cases q <;> try exact (h : False).elim
+  all_goals cases q' <;> try exact (h : False).elim
+  all_goals obtain ⟨rfl, hc⟩ := h; simp only [Oracle.rhsWith]
+  · exact decide_eq_decide.2 (chain_assumption hc _)
+  · exact decide_eq_decide.2 (chain_assumption hc _)
+
+open Classical in
 /-- The answers `qa'` on the assumptions, and `g` on the other questions. -/
 noncomputable def onAsm (qa' g : Question → Bool) (r : Question) : Bool :=
   if isAsm r then qa' r else g r

@@ -81,7 +81,7 @@ theorem sigSound_rec (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {R S 
   have key : ∀ n f s vs, m f vs = n → R f = some s → ∀ tps tenv,
       ArgsHaveTypes O P (.Env (bind_types s.tparams tps tenv) []) vs s.types →
       (∀ bs, bind_all s.params vs = .Ok bs → s.pre (.Env (bind_types s.tparams tps tenv) bs)) →
-      ∃ bs r, bind_all s.params vs = .Ok bs ∧ (∃ fuel, call O.low P true fuel f tps tenv vs = .Ok r) ∧
+      ∃ bs r, bind_all s.params vs = .Ok bs ∧ (∃ fuel, call O.lowA P true fuel f tps tenv vs = .Ok r) ∧
         HasType O P (.Env (bind_types s.tparams tps tenv) bs) r s.result := by
     intro n
     induction n using Nat.strongRecOn with

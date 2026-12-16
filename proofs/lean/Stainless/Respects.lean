@@ -59,16 +59,6 @@ theorem sim_assumption_fails {P : Program} {env : Env} {p : Expr} {q' : Question
     obtain ⟨ws, hw⟩ := hc.trans ⟨vs, hh.1⟩
     exact ⟨ws, env2, q, fuel, v, by rw [Bool.and_eq_true]; exact ⟨hw, hh.2⟩⟩
 
-/-- Assumptions of propositions of a class have the same definitions. -/
-theorem rhs_sa (q q' : Question) (qa : Question → Bool) (h : SA q q') :
-    O.rhsWith qa q = O.rhsWith qa q' := by
-  rcases h with rfl | h
-  · rfl
-  refine eq_of_imp fun d => ?_
-  cases q <;> try exact (h : False).elim
-  · exact sim_assumption_holds (by cases q' <;> first | exact (h : False).elim | exact h) qa d
-  · exact sim_assumption_fails (by cases q' <;> first | exact (h : False).elim | exact h) qa d
-
 theorem sim_all (hO : O.Sound) (hV : RespectsValues O) (q q' : Question) (h : QE q q')
     (ha : isAsm q = false) : ∃ pol, Sim O pol q q' := by
   cases q

@@ -36,10 +36,10 @@ theorem haveTypes_sub {env : Env} : ∀ {vs : List Value} {ts us : List Ty},
     HaveTypes O P env vs ts → HaveTypes O P env vs us
   | [], [], [], _, _, h => h
   | [], _ :: _, _, _, _, h => by
-    have := h.rhs (Oracle.consistent_fill fun _ => false)
+    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
     simp [Oracle.rhsWith] at this
   | _ :: _, [], _, _, _, h => by
-    have := h.rhs (Oracle.consistent_fill fun _ => false)
+    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
     simp [Oracle.rhsWith] at this
   | _ :: _, _ :: _, [], hl, _, _ => by simp at hl
   | v :: vs, t :: ts, u :: us, hl, hs, h => by
@@ -103,20 +103,20 @@ theorem TupleSigmaSub.sound {env1 env2 : Env} {ts : List Ty} {ps : List Param} {
     intro vs hv
     cases vs with
     | nil =>
-      have := hv.rhs (Oracle.consistent_fill fun _ => false)
+      have := hv.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
       simp [Oracle.rhsWith] at this
     | cons v rest =>
       obtain ⟨h1, h2⟩ := haveTypes_cons.mp hv
       cases rest with
       | nil => exact sigmaHasType_last.mpr ⟨v, rfl, h v h1⟩
       | cons _ _ =>
-        have := h2.rhs (Oracle.consistent_fill fun _ => false)
+        have := h2.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
         simp [Oracle.rhsWith] at this
   | cons h1 _ ih =>
     intro vs hv
     cases vs with
     | nil =>
-      have := hv.rhs (Oracle.consistent_fill fun _ => false)
+      have := hv.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
       simp [Oracle.rhsWith] at this
     | cons v rest =>
       obtain ⟨hv1, hv2⟩ := haveTypes_cons.mp hv
@@ -226,20 +226,20 @@ theorem subtype_pi {env : Env} {ps1 ps2 : List Param} {to1 to2 : Ty}
 value of the result type, both at the erased types and at the given ones. -/
 def FunPartial (O : Oracle) (P : Program) (env : Env) (f : Value) (from_ : List Ty) (to : Ty) :
     Prop :=
-  ∀ vs fuel r, apply O.low P true fuel f vs = .Ok r →
+  ∀ vs fuel r, apply O.lowA P true fuel f vs = .Ok r →
     (MayHaveShapes O P env vs (erase_all from_) → HasShape O P env r (erase to)) ∧
     (MayHaveTypes O P env vs (erase_all from_) → HasType O P env r (erase to)) ∧
     (MayHaveTypes O P env vs from_ → HasType O P env r to)
 
 /-- The closure `f` returns on all values that may have the parameter types. -/
 def FunTerminates (O : Oracle) (P : Program) (env : Env) (f : Value) (from_ : List Ty) : Prop :=
-  ∀ vs, MayHaveTypes O P env vs from_ → ∃ fuel r, apply O.low P true fuel f vs = .Ok r
+  ∀ vs, MayHaveTypes O P env vs from_ → ∃ fuel r, apply O.lowA P true fuel f vs = .Ok r
 
 theorem funPartial_iff {env : Env} {f : Value} {from_ : List Ty} {to : Ty} :
-    O.Det (.function_has_type P env f from_ to) true ↔ FunPartial O P env f from_ to := by
+    O.DetA (.function_has_type P env f from_ to) true ↔ FunPartial O P env f from_ to := by
   constructor
   · intro h vs fuel r hr
-    have := h.rhs (Oracle.consistent_fill _ : O.Consistent (upper O))
+    have := h.rhs (Oracle.consistent_fillA _ : O.ConsistentA (upper O)) respecting_upper
     simp only [Oracle.rhsWith, decide_eq_true_eq] at this
     have := this vs fuel r
     simp only [hr, decide_true, Bool.not_true, Bool.false_or, Bool.and_eq_true,
@@ -255,24 +255,24 @@ theorem funPartial_iff {env : Env} {f : Value} {from_ : List Ty} {to : Ty} :
       · exact absurd (upper_have_types.mpr hm) (upper_ne h1)
       · exact upper_has_type.mp h1
   · intro h
-    refine Oracle.Det.step fun qa hqa => ?_
+    refine Oracle.DetA.step fun qa hqa => ?_
     simp only [Oracle.rhsWith, decide_eq_true_eq]
     intro vs fuel r
-    by_cases h2 : apply O.low P true fuel f vs = .Ok r <;> simp [h2]
+    by_cases h2 : apply O.lowA P true fuel f vs = .Ok r <;> simp [h2]
     obtain ⟨hs, ha, hb⟩ := h vs fuel r h2
     refine ⟨?_, ?_, ?_⟩
-    · by_cases hd : O.Det (.have_shapes P env vs (erase_all from_)) false
+    · by_cases hd : O.DetA (.have_shapes P env vs (erase_all from_)) false
       · exact Or.inl (hqa _ _ hd)
       · exact Or.inr (hqa _ _ (hs hd))
-    · by_cases hd : O.Det (.have_types P env vs (erase_all from_)) false
+    · by_cases hd : O.DetA (.have_types P env vs (erase_all from_)) false
       · exact Or.inl (hqa _ _ hd)
       · exact Or.inr (hqa _ _ (ha hd))
-    · by_cases hd : O.Det (.have_types P env vs from_) false
+    · by_cases hd : O.DetA (.have_types P env vs from_) false
       · exact Or.inl (hqa _ _ hd)
       · exact Or.inr (hqa _ _ (hb hd))
 
 theorem funTerminates_iff {env : Env} {f : Value} {from_ : List Ty} :
-    O.Det (.function_terminates P env f from_) true ↔
+    O.DetA (.function_terminates P env f from_) true ↔
       (Total P → FunTerminates O P env f from_) := by
   cases P with
   | Program fs cs ss is eq ft =>
@@ -280,11 +280,11 @@ theorem funTerminates_iff {env : Env} {f : Value} {from_ : List Ty} :
     · simp only [Total]
       constructor
       · intro _ h; cases h
-      · intro _; exact Oracle.Det.leaf fun _ _ => rfl
+      · intro _; exact Oracle.DetA.leaf fun _ _ => rfl
     · simp only [Total, forall_const]
       constructor
       · intro h vs hm
-        have := h.rhs (Oracle.consistent_fill _ : O.Consistent (upper O))
+        have := h.rhs (Oracle.consistent_fillA _ : O.ConsistentA (upper O)) respecting_upper
         simp only [Oracle.rhsWith, decide_eq_true_eq] at this
         have := this vs
         simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at this
@@ -292,11 +292,11 @@ theorem funTerminates_iff {env : Env} {f : Value} {from_ : List Ty} :
         · exact absurd (upper_have_types.mpr hm) (upper_ne h1)
         · exact h1
       · intro h
-        refine Oracle.Det.step fun qa hqa => ?_
+        refine Oracle.DetA.step fun qa hqa => ?_
         simp only [Oracle.rhsWith, decide_eq_true_eq]
         intro vs
         simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq]
-        by_cases hd : O.Det
+        by_cases hd : O.DetA
             (.have_types (.Program fs cs ss is eq .TotalFunctions) env vs from_) false
         · exact Or.inl (hqa _ _ hd)
         · exact Or.inr (h vs hd)
@@ -311,13 +311,13 @@ theorem hasType_function {env : Env} {f : Value} {from_ : List Ty} {to : Ty} :
   rw [← funPartial_iff, ← funTerminates_iff]
   constructor
   · intro h
-    have := h.rhs (Oracle.consistent_fill fun _ => false)
+    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
     simp only [Oracle.rhsWith] at this
     cases f <;> try cases this
-    simp only [Bool.and_eq_true, decide_eq_true_eq, Oracle.fill_true] at this
+    simp only [Bool.and_eq_true, decide_eq_true_eq, Oracle.fillA_true] at this
     exact ⟨_, _, _, rfl, this.1.1, this.1.2, this.2⟩
   · rintro ⟨params, body, cenv, rfl, he, h1, h2⟩
-    refine Oracle.Det.step fun qa hqa => ?_
+    refine Oracle.DetA.step fun qa hqa => ?_
     simp only [Oracle.rhsWith]
     rw [hqa _ _ h1, hqa _ _ h2]; simp [he]
 
@@ -358,11 +358,11 @@ variable {O : Oracle} {P : Program}
 
 /-- A predicate that evaluates to `false` is determined not to hold. -/
 theorem holds_false (hO : O.Sound) {env : Env} {p : Expr}
-    (h : Evals O P env p (.BoolV false)) : O.Det (.holds P env p) false := by
-  refine Oracle.Det.step fun qa hqa => ?_
+    (h : Evals O P env p (.BoolV false)) : O.DetA (.holds P env p) false := by
+  refine Oracle.DetA.step fun qa hqa => ?_
   simp only [Oracle.rhsWith, decide_eq_false_iff_not, not_exists, not_and, Bool.not_eq_true]
   intro fuel v
-  by_cases hv : eval O.low P true fuel env p = .Ok v
+  by_cases hv : eval O.lowA P true fuel env p = .Ok v
   · rw [Evals.unique hO ⟨fuel, hv⟩ h]; simp [value_holds_with]
   · simp [hv]
 
@@ -374,21 +374,21 @@ theorem paramsMayHaveTypes_refinement (hO : O.Sound) {A : Ty} (hA : Ground A) {e
     (h : ParamsMayHaveTypes O P env [v] [.Param x (.RefinementType y A p)]) :
     HasType O P env v (.RefinementType y A p) := by
   obtain ⟨β, hβ⟩ := hA.wf (O := O) (P := P) env v
-  have hpar : ∀ {γ : Bool}, O.Det (.has_type P env v (.RefinementType y A p)) γ →
-      O.Det (.params_have_types P env [v] [.Param x (.RefinementType y A p)]) γ := by
+  have hpar : ∀ {γ : Bool}, O.DetA (.has_type P env v (.RefinementType y A p)) γ →
+      O.DetA (.params_have_types P env [v] [.Param x (.RefinementType y A p)]) γ := by
     intro γ hγ
-    refine Oracle.Det.step fun qa hqa => ?_
-    have h2 : O.Det (.params_have_types P (env_bind env x v) [] []) true :=
-      Oracle.Det.leaf fun _ _ => rfl
+    refine Oracle.DetA.step fun qa hqa => ?_
+    have h2 : O.DetA (.params_have_types P (env_bind env x v) [] []) true :=
+      Oracle.DetA.leaf fun _ _ => rfl
     simp only [Oracle.rhsWith]
     rw [hqa _ _ hγ, hqa _ _ h2, Bool.and_true]
   cases β
-  · refine absurd (hpar (Oracle.Det.step fun qa hqa => ?_)) h
+  · refine absurd (hpar (Oracle.DetA.step fun qa hqa => ?_)) h
     simp only [Oracle.rhsWith]
-    rw [hqa _ _ hβ]; rfl
+    rw [hqa _ _ hβ.detA]; rfl
   · obtain ⟨b, hb⟩ := hp hβ
     cases b
-    · refine absurd (hpar (Oracle.Det.step fun qa hqa => ?_)) h
+    · refine absurd (hpar (Oracle.DetA.step fun qa hqa => ?_)) h
       simp only [Oracle.rhsWith]
       rw [hqa _ _ (holds_false hO hb), Bool.and_false]
     · exact hasType_refinement.mpr ⟨hβ, holds_iff.mpr ⟨_, hb, rfl⟩⟩
@@ -436,17 +436,17 @@ theorem Ground.typedShape {A : Ty} (h : Ground A) : TypedShape O P A := by
   | @fn A B hA hB =>
     intro env f hf
     obtain ⟨params, body, cenv, rfl, he, hpart, -⟩ := hasType_function.mp hf
-    have hfs : O.Det (.function_has_shape P env (.ClosureV params body cenv) [A] B) true := by
-      refine Oracle.Det.step fun qa hqa => ?_
+    have hfs : O.DetA (.function_has_shape P env (.ClosureV params body cenv) [A] B) true := by
+      refine Oracle.DetA.step fun qa hqa => ?_
       simp only [Oracle.rhsWith, decide_eq_true_eq]
       intro vs fuel r
-      by_cases hr : apply O.low P true fuel (.ClosureV params body cenv) vs = .Ok r <;> simp [hr]
-      by_cases hd : O.Det (.have_shapes P env vs [A]) false
+      by_cases hr : apply O.lowA P true fuel (.ClosureV params body cenv) vs = .Ok r <;> simp [hr]
+      by_cases hd : O.DetA (.have_shapes P env vs [A]) false
       · simp [hqa _ _ hd]
       · have := (hpart vs fuel r hr).1 (by simp only [erase_all, hA.erase]; exact hd)
         rw [hB.erase] at this
         simp [hqa _ _ this]
-    refine Oracle.Det.step fun qa hqa => ?_
+    refine Oracle.DetA.step fun qa hqa => ?_
     simp only [Oracle.rhsWith, he, decide_true, Bool.true_and, hqa _ _ hfs]
 
 /-- A curried function is typed: the first projection of two integers. -/

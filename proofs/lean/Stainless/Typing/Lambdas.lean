@@ -89,18 +89,18 @@ theorem mayHaveTypes_grounds {ps : List Param} (hg : GroundParams ps) :
     intro env vs h
     cases vs with
     | nil => exact .nil
-    | cons v rest => exact absurd (Oracle.Det.leaf fun _ _ => rfl) h
+    | cons v rest => exact absurd (Oracle.DetA.leaf fun _ _ => rfl) h
   | @cons x A ps hA _ ih =>
     intro env vs h
     cases vs with
-    | nil => exact absurd (Oracle.Det.leaf fun _ _ => rfl) h
+    | nil => exact absurd (Oracle.DetA.leaf fun _ _ => rfl) h
     | cons v rest =>
       obtain ⟨β, hβ⟩ := hA.wf (O := O) (P := P) env v
       cases β
-      · refine absurd (Oracle.Det.step fun qa hqa => ?_) h
+      · refine absurd (Oracle.DetA.step fun qa hqa => ?_) h
         simp only [Oracle.rhsWith, param_types]
-        rw [hqa _ _ hβ]; rfl
-      · refine .cons hβ (ih fun h2 => h (Oracle.Det.step fun qa hqa => ?_))
+        rw [hqa _ _ hβ.detA]; rfl
+      · refine .cons hβ.detA (ih fun h2 => h (Oracle.DetA.step fun qa hqa => ?_))
         simp only [Oracle.rhsWith, param_types]
         rw [hqa _ _ h2, Bool.and_false]
 
@@ -114,18 +114,18 @@ theorem paramsMayHaveTypes_grounds (hO : O.Sound) (hV : RespectsValues O) {ps : 
     intro env vs h
     cases vs with
     | nil => exact .nil
-    | cons v rest => exact absurd (Oracle.Det.leaf fun _ _ => rfl) h
+    | cons v rest => exact absurd (Oracle.DetA.leaf fun _ _ => rfl) h
   | @cons x A ps hA hps ih =>
     intro env vs h
     cases vs with
-    | nil => exact absurd (Oracle.Det.leaf fun _ _ => rfl) h
+    | nil => exact absurd (Oracle.DetA.leaf fun _ _ => rfl) h
     | cons v rest =>
       obtain ⟨β, hβ⟩ := hA.wf (O := O) (P := P) env v
       cases β
-      · refine absurd (Oracle.Det.step fun qa hqa => ?_) h
+      · refine absurd (Oracle.DetA.step fun qa hqa => ?_) h
         simp only [Oracle.rhsWith]
-        rw [hqa _ _ hβ]; rfl
-      · refine .cons hβ ((ih (env := env_bind env x v) fun h2 => h (Oracle.Det.step fun qa hqa => ?_)).imp
+        rw [hqa _ _ hβ.detA]; rfl
+      · refine .cons hβ.detA ((ih (env := env_bind env x v) fun h2 => h (Oracle.DetA.step fun qa hqa => ?_)).imp
           fun w B hB ht => hasType_of_bind hO hV ((hps.mem B hB).notFree x) ht)
         simp only [Oracle.rhsWith]
         rw [hqa _ _ h2, Bool.and_false]
@@ -201,18 +201,18 @@ theorem mayHaveShapes_grounds {ps : List Param} (hg : GroundParams ps) :
     intro env vs h
     cases vs with
     | nil => exact .nil
-    | cons v rest => exact absurd (Oracle.Det.leaf fun _ _ => rfl) h
+    | cons v rest => exact absurd (Oracle.DetA.leaf fun _ _ => rfl) h
   | @cons x A ps hA _ ih =>
     intro env vs h
     cases vs with
-    | nil => exact absurd (Oracle.Det.leaf fun _ _ => rfl) h
+    | nil => exact absurd (Oracle.DetA.leaf fun _ _ => rfl) h
     | cons v rest =>
       obtain ⟨β, hβ⟩ := hA.wf_shape (O := O) P env v
       cases β
-      · refine absurd (Oracle.Det.step fun qa hqa => ?_) h
+      · refine absurd (Oracle.DetA.step fun qa hqa => ?_) h
         simp only [Oracle.rhsWith, param_types]
-        rw [hqa _ _ hβ]; rfl
-      · refine .cons hβ (ih fun h2 => h (Oracle.Det.step fun qa hqa => ?_))
+        rw [hqa _ _ hβ.detA]; rfl
+      · refine .cons hβ.detA (ih fun h2 => h (Oracle.DetA.step fun qa hqa => ?_))
         simp only [Oracle.rhsWith, param_types]
         rw [hqa _ _ h2, Bool.and_false]
 
@@ -239,10 +239,10 @@ theorem semTyped_lams (hO : O.Sound) (hV : RespectsValues O) {Φ Φ' : Env → P
       bind_all (param_ids ps) vs = .Ok bs → Reduces O P (.Env tys (append_env bs vars)) body B :=
     fun vs bs hv hbs => hb _ (sat_append hO hV hs hg hbs hv) (hΦ tys vars vs bs hφ hbs)
   have hres : ∀ vs bs r, ArgsHaveTypes O P (.Env tys vars) vs (param_types ps) →
-      bind_all (param_ids ps) vs = .Ok bs → Evals O P (.Env tys (append_env bs vars)) body r →
+      bind_all (param_ids ps) vs = .Ok bs → EvalsH O P (.Env tys (append_env bs vars)) body r →
       HasType O P (.Env tys vars) r (erase B) := fun vs bs r hv hbs hr => by
     obtain ⟨r', hr', ht⟩ := body_reduces vs bs hv hbs
-    rw [Evals.unique hO hr hr']
+    rw [EvalsH.unique hO hr hr'.toH]
     exact (hasType_append hO hV fun y _ _ => hx y).mp (hB _ _ ht)
   refine reduces_lambda hO rfl ?_ (fun vs bs r hvs hbs hr => ?_) (fun vs bs r hvs hbs hr => ?_)
     (fun vs bs hvs hbs => ?_)

@@ -18,20 +18,20 @@ section
 variable {O : Oracle} {P : Program}
 
 theorem mapHasType_iff {env : Env} {t u : Ty} : ∀ {xs : List MapEntry},
-    O.Det (.map_has_type P env xs t u) true ↔
+    O.DetA (.map_has_type P env xs t u) true ↔
       ∀ k v, MapEntry.MapEntry k v ∈ xs → HasType O P env k t ∧ HasType O P env v u
-  | [] => ⟨fun _ _ _ h => (by cases h), fun _ => Oracle.Det.leaf fun _ _ => rfl⟩
+  | [] => ⟨fun _ _ _ h => (by cases h), fun _ => Oracle.DetA.leaf fun _ _ => rfl⟩
   | .MapEntry k v :: xs => by
     constructor
     · intro h
-      have := h.rhs (Oracle.consistent_fill fun _ => false)
-      simp only [Oracle.rhsWith, Bool.and_eq_true, Oracle.fill_true] at this
+      have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
+      simp only [Oracle.rhsWith, Bool.and_eq_true, Oracle.fillA_true] at this
       intro a b hab
       rcases List.mem_cons.mp hab with heq | hab
       · cases heq; exact this.1
       · exact mapHasType_iff.mp this.2 a b hab
     · intro h
-      refine Oracle.Det.step fun qa hqa => ?_
+      refine Oracle.DetA.step fun qa hqa => ?_
       have h0 := h k v List.mem_cons_self
       simp only [Oracle.rhsWith]
       rw [hqa _ _ h0.1, hqa _ _ h0.2,
@@ -56,17 +56,17 @@ theorem hasType_map {env : Env} {v : Value} {t u : Ty} :
       ∃ kt vt xs d, v = .MapV kt vt xs d ∧ erase kt = erase (O.resolve (env_types env) t) ∧
         erase vt = erase (O.resolve (env_types env) u) ∧ HasType O P env d u ∧
         (∀ k w, MapEntry.MapEntry k w ∈ xs → HasType O P env k t ∧ HasType O P env w u) ∧
-        ∃ n, distinct_values O.low P n (map_keys xs) = .Ok true := by
+        ∃ n, distinct_values O.lowA P n (map_keys xs) = .Ok true := by
   constructor
   · intro h
-    have := h.rhs (Oracle.consistent_fill fun _ => false)
+    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
     simp only [Oracle.rhsWith] at this
     cases v <;> try (simp at this; done)
     rename_i kt vt xs d
-    simp only [Bool.and_eq_true, Oracle.fill_true, decide_eq_true_eq] at this
+    simp only [Bool.and_eq_true, Oracle.fillA_true, decide_eq_true_eq] at this
     exact ⟨kt, vt, xs, d, rfl, this.1.1, this.1.2, this.2.1, mapHasType_iff.mp this.2.2.1, this.2.2.2⟩
   · rintro ⟨kt, vt, xs, d, rfl, hk, hv, hd, hxs, hn⟩
-    refine Oracle.Det.step fun qa hqa => ?_
+    refine Oracle.DetA.step fun qa hqa => ?_
     simp only [Oracle.rhsWith]
     rw [hqa _ _ hd, hqa _ _ (mapHasType_iff.mpr hxs)]
     simpa [hk, hv] using hn
@@ -92,7 +92,7 @@ theorem map_get_ok (hO : O.Sound) {m : Int} {k d : Value} : ∀ {xs : List MapEn
 
 theorem map_remove_eq (hO : O.Sound) {m : Int} {k : Value} : ∀ {xs : List MapEntry},
     (∀ x ∈ map_keys xs, O.value_eq P m x k = .Ok (decide (x = k))) →
-    ∃ ys, map_remove O.low P m xs k = .Ok ys ∧ (∀ e ∈ ys, e ∈ xs) ∧
+    ∃ ys, map_remove O.lowA P m xs k = .Ok ys ∧ (∀ e ∈ ys, e ∈ xs) ∧
       ((map_keys xs).Nodup → (map_keys ys).Nodup ∧ k ∉ map_keys ys)
   | [], _ => ⟨[], by simp [map_remove], by simp, fun _ => by simp [map_keys]⟩
   | .MapEntry x w :: rest, h => by
@@ -126,7 +126,7 @@ theorem map_remove_eq (hO : O.Sound) {m : Int} {k : Value} : ∀ {xs : List MapE
 theorem map_put_good (hO : O.Sound) {m : Int} {env : Env} {t u : Ty} {xs : List MapEntry}
     {k v : Value} (hk : ∀ x ∈ map_keys xs, O.value_eq P m x k = .Ok (decide (x = k)))
     (hg : MapGood O P env t u xs) (hkt : HasType O P env k t) (hvu : HasType O P env v u) :
-    ∃ ys, map_put O.low P m xs k v = .Ok ys ∧ MapGood O P env t u ys ∧
+    ∃ ys, map_put O.lowA P m xs k v = .Ok ys ∧ MapGood O P env t u ys ∧
       ∀ x ∈ map_keys ys, x = k ∨ x ∈ map_keys xs := by
   obtain ⟨zs, hzs, hsub, hnd⟩ := map_remove_eq hO hk
   obtain ⟨h1, h2⟩ := hnd hg.2
@@ -143,7 +143,7 @@ theorem map_put_good (hO : O.Sound) {m : Int} {env : Env} {t u : Ty} {xs : List 
 
 theorem map_without_eq (hO : O.Sound) {m : Int} {ks : List Value} : ∀ {xs : List MapEntry},
     (∀ x ∈ map_keys xs, ∀ y ∈ ks, O.value_eq P m y x = .Ok (decide (y = x))) →
-    ∃ ys, map_without O.low P m xs ks = .Ok ys ∧ (∀ e ∈ ys, e ∈ xs) ∧
+    ∃ ys, map_without O.lowA P m xs ks = .Ok ys ∧ (∀ e ∈ ys, e ∈ xs) ∧
       ((map_keys xs).Nodup → (map_keys ys).Nodup)
   | [], _ => ⟨[], by simp [map_without], by simp, fun _ => by simp [map_keys]⟩
   | .MapEntry k w :: rest, h => by
@@ -175,7 +175,7 @@ theorem map_take_good (hO : O.Sound) {m : Int} {env : Env} {t u : Ty} {xs : List
     (hd : HasType O P env d u) :
     ∀ {ks : List Value} {acc : List MapEntry}, (∀ k ∈ ks, k ∈ L ∧ HasType O P env k t) →
       (∀ x ∈ map_keys acc, x ∈ L) → MapGood O P env t u acc →
-      ∃ zs, map_take O.low P m acc ks xs d = .Ok zs ∧ MapGood O P env t u zs ∧
+      ∃ zs, map_take O.lowA P m acc ks xs d = .Ok zs ∧ MapGood O P env t u zs ∧
         ∀ x ∈ map_keys zs, x ∈ L
   | [], acc, _, hacc, hg => ⟨acc, by rw [map_take], hg, hacc⟩
   | k :: rest, acc, hks, hacc, hg => by
@@ -205,7 +205,7 @@ theorem strict_mapApply : BinStrict O P .MapApply (fun fuel mv k => match mv wit
   cases v <;> rfl
 
 theorem strict_mapUpdated : TernStrict O P .MapUpdated (fun fuel mv k v => match mv with
-    | .MapV kt vt xs d => (match map_put O.low P fuel xs k v with
+    | .MapV kt vt xs d => (match map_put O.lowA P fuel xs k v with
       | .Ok ys => .Ok (.MapV kt vt ys d) | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
     | _ => .Stuck) := by
   intro _ _ _ _ _ u v w ha hb hc
@@ -213,8 +213,8 @@ theorem strict_mapUpdated : TernStrict O P .MapUpdated (fun fuel mv k v => match
   cases u <;> rfl
 
 theorem strict_mapMerge : TernStrict O P .MapMerge (fun fuel s m1 m2 => match s, m1, m2 with
-    | .SetV _ ks, .MapV _ _ xs d1, .MapV kt vt ys d2 => (match map_without O.low P fuel ys ks with
-      | .Ok rest => (match map_take O.low P fuel rest ks xs d1 with
+    | .SetV _ ks, .MapV _ _ xs d1, .MapV kt vt ys d2 => (match map_without O.lowA P fuel ys ks with
+      | .Ok rest => (match map_take O.lowA P fuel rest ks xs d1 with
         | .Ok zs => .Ok (.MapV kt vt zs d2) | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
       | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
     | _, _, _ => .Stuck) := by

@@ -109,9 +109,9 @@ inductive Typed (O : Oracle) (P : Program) (S : Sig) (C : Env → Id → List Va
       (∀ env, Sat O P Γ env → Φ env → ∀ v,
         ParamsMayHaveTypes O P env [v] [.Param x A] → HasType O P env v A) →
       (∀ env, Sat O P Γ env → Φ env → ∀ v r, MayHaveTypes O P env [v] [erase A] →
-        Evals O P (env_bind env x v) body r → HasType O P env r (erase B)) →
+        EvalsH O P (env_bind env x v) body r → HasType O P env r (erase B)) →
       (∀ env, Sat O P Γ env → Φ env → ∀ v r, MayHaveShapes O P env [v] [erase A] →
-        Evals O P (env_bind env x v) body r → HasShape O P env r (erase B)) →
+        EvalsH O P (env_bind env x v) body r → HasShape O P env r (erase B)) →
       Typed O P S C (BindLam Φ x) ((x, A) :: Γ) body B →
       Typed O P S C Φ Γ (.Lambda [.Param x A] body) (.PiType [.Param x A] B)
   | app {Φ Γ f a x A B} : NotFree x B → Typed O P S C Φ Γ f (.PiType [.Param x A] B) →
