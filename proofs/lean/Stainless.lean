@@ -1,5 +1,7 @@
 import Stainless.Semantics
 import Stainless.Guarded
+import Stainless.Canon
+import Stainless.Local
 import Stainless.Equivalent
 import Stainless.Encoder.Division
 import Stainless.Founded

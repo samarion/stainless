@@ -456,4 +456,85 @@ theorem Oracle.fill_true_of {g : Question → Bool} {r : Question} (hg : g r = t
     simp [h1, hn]
   · by_cases h2 : O.Det r false <;> simp [h1, h2, hg]
 
+/-! ## The least answers -/
+
+/-- The oracle with the least answers that agree with determination: `true` exactly where a
+question is determined to hold. Evaluation with them finds a value only where every answers that
+agree with determination find it (`Oracle.Consistent.low_ok`). -/
+noncomputable def Oracle.low (O : Oracle) : Oracle := O.withAnswers (O.fill fun _ => false)
+
+theorem Oracle.low_answer_true {q : Question} : O.low.answer q = true ↔ O.Det q true := by
+  simp only [Oracle.low, Oracle.answer_withAnswers]
+  exact Oracle.fill_true rfl
+
+theorem Oracle.det_low {q : Question} {β : Bool} : O.low.Det q β ↔ O.Det q β := by
+  simp only [Oracle.low, Oracle.det_withAnswers]
+
+/-- The least answers are sound where the oracle is sound on the functions that aren't
+questions. -/
+theorem Oracle.SoundRest.low (hO : O.SoundRest) : O.low.Sound := by
+  refine Oracle.Sound.of_answer (Oracle.soundRest_withAnswers hO _) ?_
+  intro q hq
+  rw [Oracle.low, Oracle.answer_withAnswers, Oracle.rhsWith_withAnswers]
+  obtain ⟨β, h⟩ := hq
+  rw [Oracle.low, Oracle.det_withAnswers] at h
+  have hc : O.Consistent (O.fill fun _ => false) := Oracle.consistent_fill _
+  rw [hc q β h]
+  exact (h.rhs hc).symm
+
+theorem Oracle.Sound.low (hO : O.Sound) : O.low.Sound := hO.toSoundRest.low
+
+theorem eval_with_withAnswers (qa qa' : Question → Bool) :
+    eval_with (O.withAnswers qa) qa' = eval_with O qa' := by
+  funext P g n env e; exact eval_with_wa n env e
+
+theorem apply_with_withAnswers (qa qa' : Question → Bool) :
+    apply_with (O.withAnswers qa) qa' = apply_with O qa' := by
+  funext P g n f vs; exact apply_with_wa' n f vs
+
+/-- Evaluation with the least answers is evaluation with them. -/
+theorem eval_low : eval O.low = eval_with O (O.fill fun _ => false) := by
+  rw [← eval_with_answer_eq, Oracle.low, Oracle.answer_withAnswers, eval_with_withAnswers]
+
+theorem apply_low : apply O.low = apply_with O (O.fill fun _ => false) := by
+  rw [← apply_with_answer_eq, Oracle.low, Oracle.answer_withAnswers, apply_with_withAnswers]
+
+/-- Answers that agree with determination have `true` wherever the least answers do. -/
+theorem Oracle.Consistent.above_fill {qa : Question → Bool} (hqa : O.Consistent qa) :
+    ∀ q, O.fill (fun _ => false) q = true → qa q = true := fun q h =>
+  hqa q true ((Oracle.fill_true rfl).mp h)
+
+/-- The oracle with the most answers that agree with determination: `true` wherever a question
+isn't determined not to hold. Every value that evaluation finds with answers that agree with
+determination, it finds with them (`Oracle.Consistent.below_high`). -/
+noncomputable def Oracle.high (O : Oracle) : Oracle := O.withAnswers (O.fill fun _ => true)
+
+theorem Oracle.SoundRest.high (hO : O.SoundRest) : O.high.Sound := by
+  refine Oracle.Sound.of_answer (Oracle.soundRest_withAnswers hO _) ?_
+  intro q hq
+  rw [Oracle.high, Oracle.answer_withAnswers, Oracle.rhsWith_withAnswers]
+  obtain ⟨β, h⟩ := hq
+  rw [Oracle.high, Oracle.det_withAnswers] at h
+  have hc : O.Consistent (O.fill fun _ => true) := Oracle.consistent_fill _
+  rw [hc q β h]
+  exact (h.rhs hc).symm
+
+theorem Oracle.Sound.high (hO : O.Sound) : O.high.Sound := hO.toSoundRest.high
+
+theorem eval_high : eval O.high = eval_with O (O.fill fun _ => true) := by
+  rw [← eval_with_answer_eq, Oracle.high, Oracle.answer_withAnswers, eval_with_withAnswers]
+
+theorem apply_high : apply O.high = apply_with O (O.fill fun _ => true) := by
+  rw [← apply_with_answer_eq, Oracle.high, Oracle.answer_withAnswers, apply_with_withAnswers]
+
+/-- Answers that agree with determination have `true` only where the most answers do. -/
+theorem Oracle.Consistent.below_high {qa : Question → Bool} (hqa : O.Consistent qa) :
+    ∀ q, qa q = true → O.fill (fun _ => true) q = true := fun q h =>
+  (Oracle.fill_true_of rfl).mpr fun hf => Bool.noConfusion ((hqa q false hf).symm.trans h)
+
+/-- The answers that determination gives, filled where two defaults agree, agree. -/
+theorem Oracle.fill_congr {g g' : Question → Bool} {q : Question} (h : g q = g' q) :
+    O.fill g q = O.fill g' q := by
+  unfold Oracle.fill; rw [h]
+
 end Stainless.Semantics
