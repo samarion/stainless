@@ -155,6 +155,8 @@ theorem er_refl {tys₁ tys₂ : List TypeBinding} (ht : TER tys₁ tys₂) :
   | (.SetAdd set elem), _, hS => .setAdd_ (er_refl ht set hS) (er_refl ht elem hS)
   | (.ElementOfSet elem set), _, hS => .elementOfSet_ (er_refl ht elem hS) (er_refl ht set hS)
   | (.SubsetOf lhs rhs), _, hS => .subsetOf_ (er_refl ht lhs hS) (er_refl ht rhs hS)
+  | (.ExtElementOfSet elem set), _, hS => .extElementOfSet_ (er_refl ht elem hS) (er_refl ht set hS)
+  | (.ExtSubsetOf lhs rhs), _, hS => .extSubsetOf_ (er_refl ht lhs hS) (er_refl ht rhs hS)
   | (.SetIntersection lhs rhs), _, hS => .setIntersection_ (er_refl ht lhs hS) (er_refl ht rhs hS)
   | (.SetUnion lhs rhs), _, hS => .setUnion_ (er_refl ht lhs hS) (er_refl ht rhs hS)
   | (.SetDifference lhs rhs), _, hS => .setDifference_ (er_refl ht lhs hS) (er_refl ht rhs hS)

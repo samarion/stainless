@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Stainless.Semantics
+import Stainless.Guarded
 
 /-!
 # Well-founded questions
@@ -137,6 +137,24 @@ theorem Oracle.Det.leaf {q : Question} {β : Bool} (h : O.detStep (fun _ _ => Fa
   | nil => rfl
   | cons x rest ih => cases ys <;> simp only [all_ext_equal_with, all_ext_equal, ih] <;> rfl
 
+@[simp] theorem ext_member_with_answer (P : Program) (xs : List Value) (v : Value) :
+    ext_member_with O O.answer P xs v = ext_member O P xs v := by
+  induction xs with
+  | nil => rfl
+  | cons x rest ih => simp only [ext_member_with, ext_member, ih]; rfl
+
+theorem ext_member_with_answer_eq : ext_member_with O O.answer = ext_member O := by
+  funext; simp
+
+@[simp] theorem ext_subset_with_answer (P : Program) (xs ys : List Value) :
+    ext_subset_with O O.answer P xs ys = ext_subset O P xs ys := by
+  induction xs with
+  | nil => rfl
+  | cons x rest ih => simp only [ext_subset_with, ext_subset, ih, ext_member_with_answer]
+
+theorem ext_subset_with_answer_eq : ext_subset_with O O.answer = ext_subset O := by
+  funext; simp
+
 theorem with_answer_eqs :
     value_holds_with O O.answer = value_holds O ∧ all_hold_with O O.answer = all_hold O ∧
       some_holds_with O O.answer = some_holds O ∧ all_ext_equal_with O O.answer = all_ext_equal O :=
@@ -156,7 +174,12 @@ macro "answer_rhs" h:ident : tactic => `(tactic| (
   try rw [with_answer_eqs.2.2.2] at $h:ident
   try rw [with_answer_eqs'.1] at $h:ident
   try rw [with_answer_eqs'.2.1] at $h:ident
-  try rw [with_answer_eqs'.2.2] at $h:ident))
+  try rw [with_answer_eqs'.2.2] at $h:ident
+  try rw [ext_member_with_answer_eq] at $h:ident
+  try rw [ext_subset_with_answer_eq] at $h:ident
+  try rw [eval_with_answer_eq] at $h:ident
+  try rw [call_with_answer_eq] at $h:ident
+  try rw [apply_with_answer_eq] at $h:ident))
 
 /-- A sound oracle answers each well-founded question as its definition does. -/
 theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
@@ -165,10 +188,14 @@ theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
     (try rw [with_answer_eqs.1]) <;> (try rw [with_answer_eqs.2.1]) <;>
     (try rw [with_answer_eqs.2.2.1]) <;> (try rw [with_answer_eqs.2.2.2]) <;>
     (try rw [with_answer_eqs'.1]) <;> (try rw [with_answer_eqs'.2.1]) <;>
-    (try rw [with_answer_eqs'.2.2])
+    (try rw [with_answer_eqs'.2.2]) <;> (try rw [ext_member_with_answer_eq]) <;>
+    (try rw [ext_subset_with_answer_eq]) <;> (try rw [eval_with_answer_eq]) <;>
+    (try rw [call_with_answer_eq]) <;> (try rw [apply_with_answer_eq])
   all_goals first
     | exact hO.has_type _ _ _ _ hq
     | exact hO.holds _ _ _ hq
+    | exact hO.assumption_holds _ _ _ hq
+    | exact hO.assumption_fails _ _ _ hq
     | exact hO.invariant_holds _ _ _ _ _ hq
     | exact hO.function_has_type _ _ _ _ _ hq
     | exact hO.pi_has_type _ _ _ _ _ hq
@@ -212,6 +239,8 @@ theorem Oracle.Sound.of_answer (hO : O.SoundRest)
     prop_holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     prop_fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    assumption_holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    assumption_fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     ext_equal := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     has_shape := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
     function_has_shape := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,

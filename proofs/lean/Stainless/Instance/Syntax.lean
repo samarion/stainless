@@ -463,6 +463,14 @@ inductive ER :
       ER S tys₁ lhs₁ tys₂ lhs₂ →
       ER S tys₁ rhs₁ tys₂ rhs₂ →
       ER S tys₁ (.SubsetOf lhs₁ rhs₁) tys₂ (.SubsetOf lhs₂ rhs₂)
+  | extElementOfSet_ {S tys₁ tys₂} {elem₁ elem₂ set₁ set₂} :
+      ER S tys₁ elem₁ tys₂ elem₂ →
+      ER S tys₁ set₁ tys₂ set₂ →
+      ER S tys₁ (.ExtElementOfSet elem₁ set₁) tys₂ (.ExtElementOfSet elem₂ set₂)
+  | extSubsetOf_ {S tys₁ tys₂} {lhs₁ lhs₂ rhs₁ rhs₂} :
+      ER S tys₁ lhs₁ tys₂ lhs₂ →
+      ER S tys₁ rhs₁ tys₂ rhs₂ →
+      ER S tys₁ (.ExtSubsetOf lhs₁ rhs₁) tys₂ (.ExtSubsetOf lhs₂ rhs₂)
   | setIntersection_ {S tys₁ tys₂} {lhs₁ lhs₂ rhs₁ rhs₂} :
       ER S tys₁ lhs₁ tys₂ lhs₂ →
       ER S tys₁ rhs₁ tys₂ rhs₂ →

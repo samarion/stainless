@@ -1,4 +1,5 @@
 import Stainless.Semantics
+import Stainless.Guarded
 import Stainless.Equivalent
 import Stainless.Encoder.Division
 import Stainless.Founded

@@ -69,11 +69,11 @@ def MayHaveShapes (env : Env) (vs : List Value) (ts : List Ty) : Prop :=
   ¬ O.Det (.have_shapes P env vs ts) false
 
 /-- `e` evaluates to `v` with some fuel. -/
-def Evals (env : Env) (e : Expr) (v : Value) : Prop := ∃ fuel, eval O P fuel env e = .Ok v
+def Evals (env : Env) (e : Expr) (v : Value) : Prop := ∃ fuel, eval O P true fuel env e = .Ok v
 
 /-- The expressions `es` evaluate to `vs` with some fuel. -/
 def EvalsList (env : Env) (es : List Expr) (vs : List Value) : Prop :=
-  ∃ fuel, eval_list O P fuel env es = .Ok vs
+  ∃ fuel, eval_list O P true fuel env es = .Ok vs
 
 /-- `e` evaluates to a value of type `T`: SystemFR's `[ρ ⊨ t : T]`. -/
 def Reduces (env : Env) (e : Expr) (T : Ty) : Prop :=
@@ -111,7 +111,7 @@ def Total : Program → Prop
 /-- Whenever the closure `f` returns on values that may have the parameter types, it returns a
 value of the result type, both at the erased types and at the dependent ones. -/
 def PiPartial (env : Env) (f : Value) (ps : List Param) (to : Ty) : Prop :=
-  ∀ vs fuel r bs, bind_all (param_ids ps) vs = .Ok bs → apply O P fuel f vs = .Ok r →
+  ∀ vs fuel r bs, bind_all (param_ids ps) vs = .Ok bs → apply O P true fuel f vs = .Ok r →
     (MayHaveShapes O P env vs (erase_params ps) → HasShape O P env r (erase to)) ∧
     (MayHaveTypes O P env vs (erase_params ps) → HasType O P env r (erase to)) ∧
     (ParamsMayHaveTypes O P env vs ps →
@@ -119,7 +119,7 @@ def PiPartial (env : Env) (f : Value) (ps : List Param) (to : Ty) : Prop :=
 
 /-- The closure `f` returns on all values that may have the parameter types. -/
 def PiTerminates (env : Env) (f : Value) (ps : List Param) : Prop :=
-  ∀ vs, ParamsMayHaveTypes O P env vs ps → ∃ fuel r, apply O P fuel f vs = .Ok r
+  ∀ vs, ParamsMayHaveTypes O P env vs ps → ∃ fuel r, apply O P true fuel f vs = .Ok r
 
 end
 
@@ -129,15 +129,15 @@ variable {O : Oracle} {P : Program}
 /-! ## Evaluation with some fuel -/
 
 theorem eval_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {e : Expr} {v : Value}
-    (h : eval O P n env e = .Ok v) : eval O P m env e = .Ok v :=
+    (h : eval O P true n env e = .Ok v) : eval O P true m env e = .Ok v :=
   (eval_mono_all hO hnm e env).ok h
 
 theorem eval_list_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {es : List Expr}
-    {vs : List Value} (h : eval_list O P n env es = .Ok vs) : eval_list O P m env es = .Ok vs :=
+    {vs : List Value} (h : eval_list O P true n env es = .Ok vs) : eval_list O P true m env es = .Ok vs :=
   (le_eval_list fun a _ => eval_mono_all hO hnm a env).ok h
 
 theorem apply_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {f : Value} {vs : List Value}
-    {v : Value} (h : apply O P n f vs = .Ok v) : apply O P m f vs = .Ok v :=
+    {v : Value} (h : apply O P true n f vs = .Ok v) : apply O P true m f vs = .Ok v :=
   (apply_mono_all hO hnm f vs).ok h
 
 /-- An expression evaluates to at most one value, whatever fuel finds it. -/
@@ -150,7 +150,7 @@ theorem Evals.unique (hO : O.Sound) {env : Env} {e : Expr} {v w : Value}
   rw [h1] at h2; cases h2; rfl
 
 theorem eval_bool_ok {fuel : Int} {env : Env} {e : Expr} {b : Bool} :
-    eval_bool O P fuel env e = .Ok b ↔ eval O P fuel env e = .Ok (.BoolV b) := by
+    eval_bool O P true fuel env e = .Ok b ↔ eval O P true fuel env e = .Ok (.BoolV b) := by
   rw [eval_bool]
   constructor
   · intro h
@@ -334,7 +334,7 @@ theorem piPartial_iff {env : Env} {f : Value} {ps : List Param} {to : Ty} :
     simp only [Oracle.rhsWith, decide_eq_true_eq]
     intro vs fuel r bs
     by_cases h1 : bind_all (param_ids ps) vs = .Ok bs <;>
-      by_cases h2 : apply O P fuel f vs = .Ok r <;> simp [h1, h2]
+      by_cases h2 : apply O P true fuel f vs = .Ok r <;> simp [h1, h2]
     obtain ⟨hs, ha, hb⟩ := h vs fuel r bs h1 h2
     refine ⟨?_, ?_, ?_⟩
     · by_cases hd : O.Det (.have_shapes P env vs (erase_params ps)) false
@@ -518,7 +518,7 @@ theorem subtype_refinement {env : Env} {x : Id} {u : Ty} {p : Expr} :
 /-- A closure that returns has run its body in its environment extended with the arguments. -/
 theorem evals_of_apply {params : List Param} {body : Expr} {env : Env} {vs : List Value}
     {bs : List Binding} {fuel : Int} {r : Value} (hbs : bind_all (param_ids params) vs = .Ok bs)
-    (h : apply O P fuel (.ClosureV params body env) vs = .Ok r) :
+    (h : apply O P true fuel (.ClosureV params body env) vs = .Ok r) :
     Evals O P (.Env (env_types env) (append_env bs (env_vars env))) body r := by
   cases env with
   | Env tys vars =>
@@ -591,7 +591,7 @@ theorem reduces_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body
 /-- An application that returns has applied the callee's value to the arguments' values. -/
 theorem evals_app_inv (hO : O.Sound) {env : Env} {callee : Expr} {args : List Expr} {f r : Value}
     {vs : List Value} (hf : Evals O P env callee f) (hargs : EvalsList O P env args vs)
-    (h : Evals O P env (.Application callee args) r) : ∃ fuel, apply O P fuel f vs = .Ok r := by
+    (h : Evals O P env (.Application callee args) r) : ∃ fuel, apply O P true fuel f vs = .Ok r := by
   obtain ⟨n, hn⟩ := hf
   obtain ⟨m, hm⟩ := hargs
   obtain ⟨k, hk⟩ := h
