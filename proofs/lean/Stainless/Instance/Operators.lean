@@ -149,6 +149,21 @@ structure RespectsInstances (O : Oracle) : Prop where
   assumption : ∀ (P : Program) {p q : Expr} {e1 e2 : Env}, EVT (.PropV p e1) (.PropV q e2) →
     O.assumption_holds P e1 p = O.assumption_holds P e2 q ∧
       O.assumption_fails P e1 p = O.assumption_fails P e2 q
+  admits : ∀ (P : Program) {v w : Value}, EVT v w → O.admits P v = O.admits P w
+
+/-- Expressions that are the same up to type instantiation are inert alike. -/
+theorem inert_expr_er {S : Scope} {tys₁ tys₂ : List TypeBinding} {b c : Expr}
+    (h : ER S tys₁ b tys₂ c) : inert_expr b = inert_expr c := by
+  cases h <;> rfl
+
+/-- Closures that are the same up to type instantiation are admissible alike. -/
+theorem RespectsInstances.admissible_eq {O : Oracle} (hR : RespectsInstances O) {P : Program}
+    {S : Scope} {ps qs : List Param} {b c : Expr} {tys₁ tys₂ : List TypeBinding}
+    {vars₁ vars₂ : List Binding} (hp : PRs S tys₁ ps tys₂ qs)
+    (h : ER (S.binds (param_ids ps)) tys₁ b tys₂ c) (hc : VRT S vars₁ vars₂) :
+    admissible O P (.ClosureV ps b (.Env tys₁ vars₁)) =
+      admissible O P (.ClosureV qs c (.Env tys₂ vars₂)) := by
+  simp only [admissible, inert_expr_er h, hR.admits P (.closure hp h hc)]
 
 theorem strict1 {α : Type} {R : α → α → Prop} (hR : ∀ a, R a a) (g : Value → Result α)
     (hg : ∀ a, scalar a = false → g a = .Stuck) {a a' : Value} (ha : EV a a') :

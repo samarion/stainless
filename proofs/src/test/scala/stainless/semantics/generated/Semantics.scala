@@ -5286,6 +5286,24 @@ object Semantics {
     def respects_assumption(v_P: Program, env: Env, p: Expr, env2: Env, q: Expr): Boolean =
       (!(equiv_value(PropV(p, env), PropV(q, env2))) || ((assumption_holds(v_P, env, p) == assumption_holds(v_P, env2, q)) && (assumption_fails(v_P, env, p) == assumption_fails(v_P, env2, q))))
 
+    def respects_admits(v_P: Program, v: Value, w: Value): Boolean =
+      (!(equiv_value(v, w)) || (admits(v_P, v) == admits(v_P, w)))
+
+    def admissible(v_P: Program, v: Value): Boolean =
+      ((v) match {
+        case ClosureV(_, body, _) => (inert_expr(body) || admits(v_P, v))
+        case _ => false
+      })
+
+    def inert_expr(e: Expr): Boolean =
+      ((e) match {
+        case IntegerLiteral(_) => true
+        case BooleanLiteral(_) => true
+        case UnitLiteral() => true
+        case Error() => true
+        case _ => false
+      })
+
     def eval_cases(v_P: Program, guarded: Boolean, fuel: BigInt, env: Env, v: Value, cases: List[MatchCase], none: Result[Value]): Result[Value] =
       ((cases) match {
         case Nil() => none
@@ -5800,5 +5818,8 @@ object Semantics {
 
     def respects_has_type(v_P: Program, env: Env, x: Id, v: Value, tpe: Type, env2: Env, y: Id, w: Value, tpe2: Type): Boolean =
       (!((equiv_value(v, w) && equiv_value(ClosureV(Cons(Param(x, tpe), Nil()), UnitLiteral(), env), ClosureV(Cons(Param(y, tpe2), Nil()), UnitLiteral(), env2)))) || (has_type(v_P, env, v, tpe) == has_type(v_P, env2, w, tpe2)))
+
+    /** `admits` in the semantics, which declares it without defining it: its user gives it. */
+    def admits(v_P: Program, v: Value): Boolean
   }
 }

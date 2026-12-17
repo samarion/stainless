@@ -37,9 +37,10 @@ structure RespectsValues (O : Oracle) : Prop where
     (w : Value), respects_bag_get O P fuel xs v ys w = true
   map_get : ∀ (P : Program) (fuel : Int) (xs : List MapEntry) (k d : Value) (ys : List MapEntry)
     (l e : Value), respects_map_get O P fuel xs k d ys l e = true
+  admits : ∀ (P : Program) (v w : Value), respects_admits O P v w = true
 
 theorem Oracle.Respects.values {O : Oracle} (h : O.Respects) : RespectsValues O :=
-  ⟨h.value_eq, h.set_contains, h.subset, h.bag_get, h.map_get⟩
+  ⟨h.value_eq, h.set_contains, h.subset, h.bag_get, h.map_get, h.admits⟩
 
 /-! ## Classes of propositions
 

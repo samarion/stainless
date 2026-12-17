@@ -211,10 +211,10 @@ theorem subtype_pi {env : Env} {ps1 ps2 : List Param} {to1 to2 : Ty}
       HasType O P (.Env (env_types env) (append_env bs1 (env_vars env))) r to1 →
       HasType O P (.Env (env_types env) (append_env bs2 (env_vars env))) r to2) :
     Subtype O P env (.PiType ps1 to1) (.PiType ps2 to2) := fun f hf => by
-  obtain ⟨params, body, cenv, rfl, he, hpart, hterm⟩ := hasType_pi.mp hf
+  obtain ⟨params, body, cenv, rfl, hadm, he, hpart, hterm⟩ := hasType_pi.mp hf
   have hl' : (param_ids ps2).length = (param_ids ps1).length := by
     rw [param_ids_length, param_ids_length, hl]
-  refine hasType_pi.mpr ⟨params, body, cenv, rfl, he.trans htag.symm, ?_, ?_⟩
+  refine hasType_pi.mpr ⟨params, body, cenv, rfl, hadm, he.trans htag.symm, ?_, ?_⟩
   · intro vs fuel r bs2 hbs2 hr
     obtain ⟨bs1, hbs1⟩ := bind_all_of_length hl' hbs2
     obtain ⟨h0, h1, h2⟩ := hpart vs fuel r bs1 hbs1 hr
@@ -373,7 +373,7 @@ theorem paramsMayHaveTypes_refinement (hO : O.Sound) {A : Ty} (hA : Ground A) {e
     (hp : HasType O P env v A → ∃ b, Evals O P (env_bind env y v) p (.BoolV b))
     (h : ParamsMayHaveTypes O P env [v] [.Param x (.RefinementType y A p)]) :
     HasType O P env v (.RefinementType y A p) := by
-  obtain ⟨β, hβ⟩ := hA.wf (O := O) (P := P) env v
+  obtain ⟨β, hβ⟩ := hA.wf hAd env v
   have hpar : ∀ {γ : Bool}, O.DetA (.has_type P env v (.RefinementType y A p)) γ →
       O.DetA (.params_have_types P env [v] [.Param x (.RefinementType y A p)]) γ := by
     intro γ hγ
@@ -415,12 +415,12 @@ theorem Typed.lamRefined (hO : O.Sound) {S : Sig} {C : Env → Id → List Value
     (fun env hs hφ v r hv hr => ?_) hb
   · exact paramsMayHaveTypes_refinement hO hA (hp env hs hφ v) hv
   · rw [he] at hv
-    obtain ⟨w, hw, hwA⟩ := mayHaveTypes_ground hA hv
+    obtain ⟨w, hw, hwA⟩ := mayHaveTypes_ground hA hAd hv
     simp only [List.cons.injEq, and_true] at hw
     subst hw
     exact herased env hs hφ _ r hwA hr
   · rw [he] at hv
-    obtain ⟨w, hw, hwA⟩ := mayHaveShapes_ground hA hv
+    obtain ⟨w, hw, hwA⟩ := mayHaveShapes_ground hA hAd hv
     simp only [List.cons.injEq, and_true] at hw
     subst hw
     exact hsB env r (herased env hs hφ _ r (hsA env _ hwA) hr)

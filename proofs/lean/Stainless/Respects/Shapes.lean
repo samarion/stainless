@@ -73,7 +73,8 @@ theorem sim_has_shape (hO : O.Sound) (hV : RespectsValues O) {P : Program} {env 
       intro ps b ctys vars qs c vars2 pairs hj hc; simp only [Oracle.rhsWith]
       obtain ⟨xs, ys, hxs, -, -⟩ := join_some hj
       have hf := ev_closure (tys := ctys) hj hc
-      refine Imp.and (Imp.of_eq ?_) (Hpos H ⟨rfl, rfl, hf, rfl, rfl⟩)
+      refine Imp.and (Imp.of_eq (admissible_equiv hV hj hf))
+        (Imp.and (Imp.of_eq ?_) (Hpos H ⟨rfl, rfl, hf, rfl, rfl⟩))
       exact decide_iff (by
         simp only [env_types]
         rw [resolve_param_types hO, resolve_param_types hO, resolve_params_eq hO _ hxs])
@@ -102,7 +103,8 @@ theorem sim_has_shape (hO : O.Sound) (hV : RespectsValues O) {P : Program} {env 
       intro ps0 b ctys vars qs0 c vars2 pairs hj hc; simp only [Oracle.rhsWith]
       obtain ⟨xs, ys, hxs, -, -⟩ := join_some hj
       have hf := ev_closure (tys := ctys) hj hc
-      refine Imp.and (Imp.of_eq ?_) (Hpos H ⟨rfl, rfl, hf, rfl, rfl⟩)
+      refine Imp.and (Imp.of_eq (admissible_equiv hV hj hf))
+        (Imp.and (Imp.of_eq ?_) (Hpos H ⟨rfl, rfl, hf, rfl, rfl⟩))
       exact decide_iff (by
         simp only [env_types]
         rw [resolve_param_types hO, resolve_param_types hO, resolve_params_eq hO _ hxs])

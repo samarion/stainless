@@ -285,6 +285,7 @@ class EncoderSemanticsSuite extends AnyFunSuite with InputUtils {
     def has_shape(P: S.Program, env: S.Env, v: S.Value, t: S.Type): Boolean = throw Unsupported()
     def function_has_shape(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type], to: S.Type): Boolean = throw Unsupported()
     def pi_terminates(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param]): Boolean = throw Unsupported()
+    def admits(P: S.Program, v: S.Value): Boolean = throw Unsupported()
   }
 
   /** Values equal up to closures, whose bodies the encoder changes, and arrays, which the encoder

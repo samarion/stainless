@@ -85,7 +85,8 @@ theorem steps_has_shape (hO : O.Sound) (hR : RespectsInstances O) {P : Program} 
     case closure =>
       intro S' ps qs b c ctys₁ ctys₂ vars₁ vars₂ hp hb hc; simp only [Oracle.rhsWith]
       have hf := ev_closure hp hb hc
-      refine Imp.and (Imp.of_eq ?_) (Hpos H ⟨⟨rfl, hP⟩, hf, S, h1, h2⟩)
+      refine Imp.and (Imp.of_eq (hR.admissible_eq hp hb hc))
+        (Imp.and (Imp.of_eq ?_) (Hpos H ⟨⟨rfl, hP⟩, hf, S, h1, h2⟩))
       exact decide_iff (by
         simp only [env_types]
         rw [resolve_param_types hO, resolve_param_types hO, prs_resolve hO hp,

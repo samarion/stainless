@@ -497,6 +497,7 @@ values of the parameter types. -/
 theorem hasType_pi {env : Env} {f : Value} {ps : List Param} {to : Ty} :
     HasType O P env f (.PiType ps to) ↔
       ∃ params body cenv, f = .ClosureV params body cenv ∧
+        admissible O P (.ClosureV params body cenv) = true ∧
         erase_all (O.resolve_all (env_types cenv) (param_types params)) =
           erase_params (O.resolve_params (env_types env) ps) ∧
         PiPartial O P env f ps to ∧ (Total P → PiTerminates O P env f ps) := by
@@ -507,11 +508,11 @@ theorem hasType_pi {env : Env} {f : Value} {ps : List Param} {to : Ty} :
     simp only [Oracle.rhsWith] at this
     cases f <;> try cases this
     simp only [Bool.and_eq_true, decide_eq_true_eq, Oracle.fillA_true] at this
-    exact ⟨_, _, _, rfl, this.1.1, this.1.2, this.2⟩
-  · rintro ⟨params, body, cenv, rfl, he, h1, h2⟩
+    exact ⟨_, _, _, rfl, this.1, this.2.1.1, this.2.1.2, this.2.2⟩
+  · rintro ⟨params, body, cenv, rfl, ha, he, h1, h2⟩
     refine Oracle.DetA.step fun qa hqa => ?_
     simp only [Oracle.rhsWith]
-    rw [hqa _ _ h1, hqa _ _ h2]; simp [he]
+    rw [hqa _ _ h1, hqa _ _ h2]; simp [he, ha]
 
 /-- Parameters whose types the tail of the values is determined not to have. -/
 theorem params_cons_false {env : Env} {v : Value} {rest : List Value} {x : Id} {t : Ty}
@@ -711,9 +712,10 @@ theorem hasType_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body
       EvalsH O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
       HasShape O P env r (erase to))
     (hb : ∀ vs bs, ParamsMayHaveTypes O P env vs ps → bind_all (param_ids ps) vs = .Ok bs →
-      Reduces O P (.Env (env_types env) (append_env bs (env_vars env))) body to) :
+      Reduces O P (.Env (env_types env) (append_env bs (env_vars env))) body to)
+    (hadm : admissible O P (.ClosureV params body (capture env (.Lambda params body))) = true) :
     HasType O P env (.ClosureV params body (capture env (.Lambda params body))) (.PiType ps to) := by
-  refine hasType_pi.mpr ⟨params, body, _, rfl, by rw [env_types_capture]; exact herase,
+  refine hasType_pi.mpr ⟨params, body, _, rfl, hadm, by rw [env_types_capture]; exact herase,
     fun vs fuel r bs hbs hr => ?_,
     fun _ => piTerminates_closure hO hids fun vs bs hvs hbs =>
       (hb vs bs hvs hbs).imp fun _ h => h.1⟩
@@ -721,6 +723,11 @@ theorem hasType_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body
   refine ⟨fun h => hshape vs bs r h hbs hev, fun h => herased vs bs r h hbs hev, fun h => ?_⟩
   obtain ⟨r', hr', ht⟩ := hb vs bs h hbs
   exact (EvalsH.eq_of_evals hO hev hr').symm ▸ ht
+
+/-- The closures that a lambda makes are admissible: function types range over admissible
+closures, so the rules for lambdas ask it. -/
+def LamAdmissible (O : Oracle) (P : Program) (params : List Param) (body : Expr) : Prop :=
+  ∀ env, admissible O P (.ClosureV params body (capture env (.Lambda params body))) = true
 
 theorem reduces_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body : Expr} {to : Ty}
     (hids : param_ids params = param_ids ps)
@@ -735,9 +742,10 @@ theorem reduces_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body
       EvalsH O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
       HasShape O P env r (erase to))
     (hb : ∀ vs bs, ParamsMayHaveTypes O P env vs ps → bind_all (param_ids ps) vs = .Ok bs →
-      Reduces O P (.Env (env_types env) (append_env bs (env_vars env))) body to) :
+      Reduces O P (.Env (env_types env) (append_env bs (env_vars env))) body to)
+    (hadm : admissible O P (.ClosureV params body (capture env (.Lambda params body))) = true) :
     Reduces O P env (.Lambda params body) (.PiType ps to) :=
-  ⟨_, ⟨0, by rw [eval]⟩, hasType_lambda hO hids herase herased hshape hb⟩
+  ⟨_, ⟨0, by rw [eval]⟩, hasType_lambda hO hids herase herased hshape hb hadm⟩
 
 /-- An application that returns has applied the callee's value to the arguments' values. -/
 theorem evals_app_inv (hO : O.Sound) {env : Env} {callee : Expr} {args : List Expr} {f r : Value}
@@ -761,7 +769,7 @@ theorem reduces_app (hO : O.Sound) (hT : Total P) {env : Env} {callee : Expr} {a
     (hargs : EvalsList O P env args vs) (hvs : ParamsHaveTypes O P env vs ps) :
     ∃ bs r, bind_all (param_ids ps) vs = .Ok bs ∧ Evals O P env (.Application callee args) r ∧
       HasType O P (.Env (env_types env) (append_env bs (env_vars env))) r to := by
-  obtain ⟨_, _, _, _, _, hall, hterm⟩ := hasType_pi.mp hpi
+  obtain ⟨_, _, _, _, _, _, hall, hterm⟩ := hasType_pi.mp hpi
   obtain ⟨bs, hbs⟩ := bind_all_ok hvs.may
   obtain ⟨k, r, hk⟩ := hterm hT vs hvs.may
   obtain ⟨n, hn⟩ := hf

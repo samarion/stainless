@@ -83,6 +83,33 @@ theorem imp_distinct (hV : RespectsValues O) {P : Program} {d : Bool} {xs ys : L
   Imp.dec (fun _ ⟨f, hf⟩ => ⟨f, by rw [← distinct_eq hV h f]; exact hf⟩)
     (fun _ ⟨f, hf⟩ => ⟨f, by rw [distinct_eq hV h f]; exact hf⟩)
 
+/-- Expressions that pair are inert alike. -/
+theorem inert_expr_of_pair {rho : List IdPair} {e f : Expr} (h : pair_expr rho e f ≠ none) :
+    inert_expr e = inert_expr f := by
+  have l1 : inert_expr e = true → inert_expr f = true := fun he => by
+    cases e <;> simp only [inert_expr, reduceCtorEq] at he <;>
+      cases f <;> simp_all [pair_expr, inert_expr]
+  have l2 : inert_expr f = true → inert_expr e = true := fun hf => by
+    cases f <;> simp only [inert_expr, reduceCtorEq] at hf <;>
+      cases e <;> simp_all [pair_expr, inert_expr]
+  cases h1 : inert_expr e <;> cases h2 : inert_expr f <;> simp_all
+
+/-- Equivalent closures are admissible alike. -/
+theorem admissible_equiv (hV : RespectsValues O) {P : Program} {ps1 ps2 : List Param}
+    {b1 b2 : Expr} {cenv1 cenv2 : Env} {X : Option (List IdPair)} {rho pairs : List IdPair}
+    (hj : join_pairs X (pair_expr rho b1 b2) = some pairs)
+    (hv : EV (.ClosureV ps1 b1 cenv1) (.ClosureV ps2 b2 cenv2)) :
+    admissible O P (.ClosureV ps1 b1 cenv1) = admissible O P (.ClosureV ps2 b2 cenv2) := by
+  have hp : pair_expr rho b1 b2 ≠ none := fun h => by
+    rw [h] at hj; cases X <;> simp [join_pairs] at hj
+  have ha := hV.admits P (.ClosureV ps1 b1 cenv1) (.ClosureV ps2 b2 cenv2)
+  simp only [respects_admits, Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at ha
+  have ha' : O.admits P (.ClosureV ps1 b1 cenv1) = O.admits P (.ClosureV ps2 b2 cenv2) := by
+    rcases ha with ha | ha
+    · rw [hv] at ha; cases ha
+    · exact ha
+  simp only [admissible, inert_expr_of_pair hp, ha']
+
 /-- The shapes of two equivalent values that the definition doesn't give the type to. -/
 macro "other_shapes" : tactic => `(tactic| first
   | (intro v hs; cases v <;> simp [scalar] at hs <;> simp only [Oracle.rhsWith] <;>
@@ -163,8 +190,9 @@ theorem sim_has_type (hO : O.Sound) (hV : RespectsValues O) {P : Program} {env :
       obtain ⟨xs, ys, hxs, -, -⟩ := join_some hj
       obtain ⟨zs, hzs, -⟩ := hg.1
       have hf := ev_closure (tys := ctys) hj hc
-      refine Imp.and (Imp.and (Imp.of_eq ?_) (Hpos H ⟨rfl, rfl, hf, ⟨rho, hg.1⟩, ⟨rho, hg.2⟩⟩))
-        (Hpos H ⟨rfl, rfl, hf, rho, hg.1⟩)
+      refine Imp.and (Imp.of_eq (admissible_equiv hV hj hf))
+        (Imp.and (Imp.and (Imp.of_eq ?_) (Hpos H ⟨rfl, rfl, hf, ⟨rho, hg.1⟩, ⟨rho, hg.2⟩⟩))
+        (Hpos H ⟨rfl, rfl, hf, rho, hg.1⟩))
       exact decide_iff (by
         simp only [env_types]
         rw [resolve_param_types hO, resolve_param_types hO, resolve_params_eq hO _ hxs,
@@ -208,8 +236,9 @@ theorem sim_has_type (hO : O.Sound) (hV : RespectsValues O) {P : Program} {env :
       obtain ⟨xs, ys, hxs, -, -⟩ := join_some hj
       obtain ⟨zs, hzs, -⟩ := hg'.1
       have hf := ev_closure (tys := ctys) hj hc
-      refine Imp.and (Imp.and (Imp.of_eq ?_) (Hpos H ⟨rfl, rfl, hf, rho, hg⟩))
-        (Hpos H ⟨rfl, rfl, hf, rho, hg'.1⟩)
+      refine Imp.and (Imp.of_eq (admissible_equiv hV hj hf))
+        (Imp.and (Imp.and (Imp.of_eq ?_) (Hpos H ⟨rfl, rfl, hf, rho, hg⟩))
+        (Hpos H ⟨rfl, rfl, hf, rho, hg'.1⟩))
       exact decide_iff (by
         simp only [env_types]
         rw [resolve_param_types hO, resolve_param_types hO, resolve_params_eq hO _ hxs,
