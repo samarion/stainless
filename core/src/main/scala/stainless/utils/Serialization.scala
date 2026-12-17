@@ -78,6 +78,8 @@ class StainlessSerializer(override val trees: ast.Trees, serializeProducts: Bool
       stainlessClassSerializer[DropConjunct.type](171),
       stainlessClassSerializer[SplitVC.type]     (172),
       stainlessClassSerializer[SizeOf]           (276),
+      stainlessClassSerializer[QuotientClass]    (282),
+      stainlessClassSerializer[QuotientMember]   (283),
 
       stainlessClassSerializer[TerminationStatus]      (161),
       stainlessClassSerializer[TR.Unknown.type]        (162),
@@ -113,9 +115,9 @@ class XLangSerializer(override val trees: extraction.xlang.Trees, serializeProdu
   /** An extension to the set of registered classes in the `StainlessSerializer`.
     * occur within Stainless programs.
     *
-    * The new identifiers in the mapping range from 180 to 279, except 276 which `StainlessSerializer` uses.
+    * The new identifiers in the mapping range from 180 to 281, except 276 which `StainlessSerializer` uses. `StainlessSerializer` also uses 282 and 283.
     *
-    * NEXT ID: 280
+    * NEXT ID: 284
     */
   override protected def classSerializers: Map[Class[?], Serializer[?]] =
     super.classSerializers ++ OrderedMap(
@@ -153,7 +155,7 @@ class XLangSerializer(override val trees: extraction.xlang.Trees, serializeProdu
       stainlessClassSerializer[IsVar.type]                  (198),
       stainlessClassSerializer[IsMutable.type]              (199),
       stainlessClassSerializer[IsInternallyMutable.type]    (264),
-      stainlessClassSerializer[IsObservationallyPure.type]  (265),
+      stainlessClassSerializer[IsObservationallyEquivalent] (265),
       stainlessClassSerializer[IsPure.type]                 (230),
       stainlessClassSerializer[Snapshot]                    (239),
       stainlessClassSerializer[MutableMapType]              (248),
@@ -225,6 +227,7 @@ class XLangSerializer(override val trees: extraction.xlang.Trees, serializeProdu
 
       // XLang trees
       stainlessClassSerializer[Ignore.type]     (218),
+      stainlessClassSerializer[GencVisible.type](281),
       stainlessClassSerializer[FieldDefPosition](245),
       stainlessClassSerializer[Import]          (219),
       stainlessClassSerializer[UnitDef]         (220),
