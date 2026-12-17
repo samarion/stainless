@@ -1489,7 +1489,7 @@ object Semantics {
             OutOfFuel()
           } else {
             ((v_P) match {
-              case Program(_, _, _, is, _, _) => lookup_interpretation(is, res, resolve_all(env_types(env), tps)) match {
+              case Program(_, _, _, is, _, _) => lookup_interpretation(is, res, erase_all(resolve_all(env_types(env), tps))) match {
                   case Ok(i) => ((i) match {
                     case Interpretation(_, _, params, body) => bind_all(params, vs) match {
                         case Ok(bs) => eval(v_P, guarded, (fuel - BigInt(1)), Env(Nil(), bs), body) match {
@@ -5917,7 +5917,7 @@ object Semantics {
             case _ => None()
           })
         case UnapplyPattern(b, recs1, id1, tps1, ie1, iet1, get1, gett1, subs1) => ((q) match {
-            case UnapplyPattern(c, recs2, id2, tps2, ie2, iet2, get2, gett2, subs2) => join_pairs(pairs_if((same_binder(b, c) && ((id1 == id2) && ((tps1 == tps2) && ((ie1 == ie2) && ((iet1 == iet2) && ((get1 == get2) && (gett1 == gett2)))))))), join_pairs(pair_exprs(tys1, tys2, rho, recs1, recs2), pair_patterns(tys1, tys2, rho, subs1, subs2)))
+            case UnapplyPattern(c, recs2, id2, tps2, ie2, iet2, get2, gett2, subs2) => join_pairs(pairs_if((same_binder(b, c) && ((id1 == id2) && ((ie1 == ie2) && (get1 == get2))))), join_pairs(pair_types(tys1, tys2, rho, tps1, tps2), join_pairs(pair_types(tys1, tys2, rho, iet1, iet2), join_pairs(pair_types(tys1, tys2, rho, gett1, gett2), join_pairs(pair_exprs(tys1, tys2, rho, recs1, recs2), pair_patterns(tys1, tys2, rho, subs1, subs2))))))
             case _ => None()
           })
       })

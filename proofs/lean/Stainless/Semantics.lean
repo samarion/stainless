@@ -3477,7 +3477,7 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
       else
         (match P with
         | (Program.Program _ _ _ is _ _) =>
-          (match (lookup_interpretation is res (O.resolve_all (env_types env) tps)) with
+          (match (lookup_interpretation is res (erase_all (O.resolve_all (env_types env) tps))) with
           | Result.Ok i =>
             (match i with
             | (Interpretation.Interpretation _ _ params body) =>
@@ -5603,7 +5603,7 @@ def pair_pattern (tys1 : List TypeBinding) (tys2 : List TypeBinding) (rho : List
   | (Pattern.UnapplyPattern b recs1 id1 tps1 ie1 iet1 get1 gett1 subs1) =>
     (match q with
     | (Pattern.UnapplyPattern c recs2 id2 tps2 ie2 iet2 get2 gett2 subs2) =>
-      (join_pairs (pairs_if ((same_binder b c) && ((decide (id1 = id2)) && ((decide (tps1 = tps2)) && ((decide (ie1 = ie2)) && ((decide (iet1 = iet2)) && ((decide (get1 = get2)) && (decide (gett1 = gett2))))))))) (join_pairs (pair_exprs tys1 tys2 rho recs1 recs2) (pair_patterns tys1 tys2 rho subs1 subs2)))
+      (join_pairs (pairs_if ((same_binder b c) && ((decide (id1 = id2)) && ((decide (ie1 = ie2)) && (decide (get1 = get2)))))) (join_pairs (pair_types tys1 tys2 rho tps1 tps2) (join_pairs (pair_types tys1 tys2 rho iet1 iet2) (join_pairs (pair_types tys1 tys2 rho gett1 gett2) (join_pairs (pair_exprs tys1 tys2 rho recs1 recs2) (pair_patterns tys1 tys2 rho subs1 subs2))))))
     | _ =>
       Option.none))
 termination_by (sizeOf tys1 + sizeOf tys2, sizeOf p, 4)
@@ -7071,7 +7071,7 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
       else
         (match P with
         | (Program.Program _ _ _ is _ _) =>
-          (match (lookup_interpretation is res (O.resolve_all (env_types env) tps)) with
+          (match (lookup_interpretation is res (erase_all (O.resolve_all (env_types env) tps))) with
           | Result.Ok i =>
             (match i with
             | (Interpretation.Interpretation _ _ params body) =>

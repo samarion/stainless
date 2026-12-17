@@ -84,14 +84,76 @@ theorem Ground.erase {A : Ty} (h : Ground A) : erase A = A := by
   | fn _ _ ihA ihB => simp [Stainless.Semantics.erase, erase_all, ihA, ihB]
   | prim h => cases h <;> simp [Stainless.Semantics.erase]
 
+theorem Ground.ground {A : Ty} (h : Ground A) : ground A = A := by
+  induction h with
+  | fn _ _ ihA ihB => simp [Stainless.Semantics.ground, ground_all, ihA, ihB]
+  | prim h => cases h <;> simp [Stainless.Semantics.ground]
+
+/-- No variable is free in a ground type. -/
+theorem notFree_ground (x : Id) (T : Ty) : NotFree x (ground T) := fun tys ps h => by
+  rw [closed_ground T tys tys [], Option.some.injEq] at h
+  subst h; simp
+
 theorem Ground.notFree {A : Ty} (h : Ground A) (x : Id) : NotFree x A :=
-  h.erase ▸ notFree_erase x A
+  h.ground ▸ notFree_ground x A
 
 theorem Ground.resolve (hO : O.Sound) {A : Ty} (h : Ground A) (tenv : List TypeBinding) :
     O.resolve tenv A = A := by
   induction h with
   | fn _ _ ihA ihB => rw [resolve_function hO, resolve_cons hO, resolve_nil hO, ihA, ihB]
   | prim h => cases h <;> rw [hO.resolve]
+
+/-- Ground types resolved and grounded again in a list. -/
+theorem ground_resolve_list (hO : O.Sound) (tenv : List TypeBinding) : ∀ (ts : List Ty),
+    (∀ t ∈ ts, ground (O.resolve tenv t) = t) → ground_all (O.resolve_all tenv ts) = ts
+  | [], _ => by rw [resolve_nil hO]; simp [ground_all]
+  | t :: ts, h => by
+    rw [resolve_cons hO]
+    simp only [ground_all, h t List.mem_cons_self,
+      ground_resolve_list hO tenv ts fun u hu => h u (List.mem_cons_of_mem _ hu)]
+
+theorem ground_resolve_k (hO : O.Sound) (tenv : List TypeBinding) :
+    ∀ s : Nat, ∀ t : Ty, sizeOf t < s → ground (O.resolve tenv (ground t)) = ground t := by
+  intro s
+  induction s with
+  | zero => intro t hs; omega
+  | succ s ih =>
+    intro t hs
+    have hall : ∀ ts : List Ty, sizeOf ts < s + 1 →
+        ∀ t ∈ ground_all ts, ground (O.resolve tenv t) = t := fun ts hts t ht => by
+      obtain ⟨a, ha, rfl⟩ := mem_ground_all ht
+      exact ih a (by have := List.sizeOf_lt_of_mem ha; omega)
+    have hpar : ∀ ps : List Param, sizeOf ps < s + 1 →
+        ∀ t ∈ ground_params ps, ground (O.resolve tenv t) = t := fun ps hps t ht => by
+      obtain ⟨x, a, ha, rfl⟩ := mem_ground_params' ht
+      exact ih a (by have := param_size ha; omega)
+    cases t <;> (try simp at hs)
+    case RefinementType x a p => simp only [Stainless.Semantics.ground]; exact ih a (by omega)
+    all_goals simp only [Stainless.Semantics.ground]
+    all_goals rw [hO.resolve]
+    all_goals dsimp only
+    all_goals simp only [Stainless.Semantics.ground]
+    case TupleType ts => rw [ground_resolve_list hO tenv _ (hall ts (by omega))]
+    case SetType a => rw [ih a (by omega)]
+    case BagType a => rw [ih a (by omega)]
+    case ArrayType a => rw [ih a (by omega)]
+    case MapType a b => rw [ih a (by omega), ih b (by omega)]
+    case FunctionType ts a =>
+      rw [ground_resolve_list hO tenv _ (hall ts (by omega)), ih a (by omega)]
+    case ADTType n ts => rw [ground_resolve_list hO tenv _ (hall ts (by omega))]
+    case PiType ps a =>
+      rw [ground_resolve_list hO tenv _ (hpar ps (by omega)), ih a (by omega)]
+    case SigmaType ps a =>
+      refine congrArg _ (ground_resolve_list hO tenv _ fun t ht => ?_)
+      rcases mem_append_types' ht with h | h
+      · exact hpar ps (by omega) t h
+      · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+        subst h; exact ih a (by omega)
+
+/-- A ground type resolves to itself, up to grounding. -/
+theorem ground_resolve (hO : O.Sound) (tenv : List TypeBinding) (t : Ty) :
+    ground (O.resolve tenv (ground t)) = ground t :=
+  ground_resolve_k hO tenv _ t (Nat.lt_succ_self _)
 
 /-- The semantics decides whether values have one type whose values it decides. -/
 theorem wf_haveTypes_single {A : Ty} {env : Env}
@@ -201,13 +263,120 @@ theorem bind_all_single {x : Id} {v : Value} {bs : List Binding}
   simp only [bind_all, Result.Ok.injEq] at h
   exact h.symm
 
-/-- Pi introduction under a context, for a parameter of a type of `Ground` and a result type
-whose values are values of its erasure. The result type may refer to the parameter. -/
+/-- A function of one parameter of a type of `Ground` is a function of the ground type, when
+the result type grounds alike in every type environment. -/
+theorem hasType_pi_ground (hO : O.Sound) {env : Env} {f : Value} {y : Id} {A B : Ty}
+    {WT : Program → Value → Prop} (hAd : O.Admissible WT P)
+    (hA : Ground A) (hB : ∀ tenv, ground (O.resolve tenv B) = ground B)
+    (h : HasType O P env f (.PiType [.Param y A] B)) :
+    HasType O P env f (.FunctionType [A] (ground B)) := by
+  obtain ⟨params, body, cenv, rfl, hadm, heq, hpart, hterm⟩ := hasType_pi.mp h
+  have hgA : ground_params (O.resolve_params (env_types env) [.Param y A]) = [A] := by
+    rw [resolve_params_cons hO, resolve_params_nil hO, hA.resolve hO]
+    simp [ground_params, hA.ground]
+  have hsingle : ∀ {vs}, ¬ O.DetA (.have_types P env vs [A]) false →
+      ∃ v, vs = [v] ∧ HasType O P env v A := fun hd => mayHaveTypes_ground hA hAd hd
+  -- whenever the closure returns on a value of `A`, the result is of the erased result type
+  have hres : ∀ vs fuel r, apply O.highA P true fuel (.ClosureV params body cenv) vs = .Ok r →
+      ¬ O.DetA (.have_types P env vs [A]) false → HasType O P env r (ground B) := by
+    intro vs fuel r hr hd
+    obtain ⟨v, rfl, -⟩ := hsingle hd
+    have := (hpart [v] fuel r [.Binding y v] (by simp [param_ids, bind_all]) hr).2.1
+      (by rw [hgA]; exact hd)
+    rwa [hB] at this
+  have hresS : ∀ vs fuel r, apply O.highA P true fuel (.ClosureV params body cenv) vs = .Ok r →
+      ¬ O.DetA (.have_shapes P env vs [A]) false → HasShape O P env r (ground B) := by
+    intro vs fuel r hr hd
+    obtain ⟨v, rfl, -⟩ := mayHaveShapes_ground hA hAd hd
+    have := (hpart [v] fuel r [.Binding y v] (by simp [param_ids, bind_all]) hr).1
+      (by rw [hgA]; exact hd)
+    rwa [hB] at this
+  have hfun : O.DetA (.function_has_type P env (.ClosureV params body cenv) [A] (ground B))
+      true := by
+    refine Oracle.DetA.step fun qa hqa => ?_
+    simp only [Oracle.rhsWith, decide_eq_true_eq]
+    intro vs fuel r
+    by_cases hr : apply_with O qa P true fuel (.ClosureV params body cenv) vs = .Ok r <;>
+      simp [hr]
+    have hr := hqa.apply_high hr
+    rw [resolve_cons hO, resolve_nil hO, hA.resolve hO, ground_resolve hO]
+    simp only [ground_all, hA.ground]
+    refine ⟨?_, ?_, ?_⟩
+    · by_cases hd : O.DetA (.have_shapes P env vs [A]) false
+      · simp [hqa _ _ hd]
+      · simp [hqa _ _ (hresS vs fuel r hr hd)]
+    · by_cases hd : O.DetA (.have_types P env vs [A]) false
+      · simp [hqa _ _ hd]
+      · simp [hqa _ _ (hres vs fuel r hr hd)]
+    · by_cases hd : O.DetA (.have_types P env vs [A]) false
+      · simp [hqa _ _ hd]
+      · simp [hqa _ _ (hres vs fuel r hr hd)]
+  have hterm' : O.DetA (.function_terminates P env (.ClosureV params body cenv) [A]) true := by
+    cases P with
+    | Program fs cs ss is eq ft =>
+      cases ft
+      · exact Oracle.DetA.leaf fun _ _ => rfl
+      · refine Oracle.DetA.step fun qa hqa => ?_
+        simp only [Oracle.rhsWith, decide_eq_true_eq]
+        intro vs
+        simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq]
+        by_cases hd : O.DetA
+            (.have_types (.Program fs cs ss is eq .TotalFunctions) env vs [A]) false
+        · exact Or.inl (hqa _ _ hd)
+        · obtain ⟨v, rfl, hv⟩ := hsingle hd
+          obtain ⟨fuel, r, hr⟩ := hterm rfl [v]
+            (paramsHaveTypes_cons.mpr ⟨hv, paramsHaveTypes_nil⟩).may
+          exact Or.inr ⟨fuel, r, hqa.apply_low hr⟩
+  refine Oracle.DetA.step fun qa hqa => ?_
+  simp only [Oracle.rhsWith]
+  rw [hqa _ _ hfun, hqa _ _ hterm']
+  simp only [Bool.and_true, decide_eq_true_eq]
+  rw [heq, resolve_params_cons hO, resolve_params_nil hO, resolve_cons hO, resolve_nil hO,
+    hA.resolve hO]
+  simp [erase_params, erase_all, hadm]
+
+/-- The types whose values are values of their ground type, as `hasType_ground` proves, and that
+ground alike in every type environment (`Erasable.resolve`). -/
+inductive Erasable : Ty → Prop
+  | same {B} : ground B = B → Erasable B
+  | pi {y A B} : Ground A → Erasable B → Erasable (.PiType [.Param y A] B)
+  | refine {x u p} : Erasable u → Erasable (.RefinementType x u p)
+
+/-- A type of `Erasable` grounds alike in every type environment. -/
+theorem Erasable.resolve (hO : O.Sound) {B : Ty} (hB : Erasable B) (tenv : List TypeBinding) :
+    ground (O.resolve tenv B) = ground B := by
+  induction hB with
+  | @same B0 he =>
+    have := ground_resolve hO tenv B0
+    rw [he] at this; rw [he]; exact this
+  | @pi y A B hA _ ih =>
+    rw [hO.resolve]; dsimp only
+    rw [resolve_params_cons hO, resolve_params_nil hO, hA.resolve hO]
+    simp only [Stainless.Semantics.ground, ground_params, ih]
+  | refine _ ih =>
+    rw [hO.resolve]; dsimp only
+    simp only [Stainless.Semantics.ground, ih]
+
+/-- A value of a type of `Erasable` is a value of the ground type. -/
+theorem hasType_ground (hO : O.Sound) {env : Env} {v : Value} {B : Ty} (hB : Erasable B)
+    {WT : Program → Value → Prop} (hAd : O.Admissible WT P)
+    (h : HasType O P env v B) : HasType O P env v (ground B) := by
+  induction hB generalizing v with
+  | same he => rw [he]; exact h
+  | pi hA hB' _ =>
+    simp only [Stainless.Semantics.ground, ground_params, hA.ground]
+    exact hasType_pi_ground hO (hAd := hAd) hA (hB'.resolve hO) h
+  | refine _ ih =>
+    simp only [Stainless.Semantics.ground]
+    exact ih (hasType_refinement.mp h).1
+
+/-- Pi introduction under a context, for a parameter of a type of `Ground` and a result type of
+`Erasable`, whose values are values of its ground type. The result type may refer to the
+parameter. -/
 theorem semTyped_lam (hO : O.Sound) (hV : RespectsValues O) {Φ Φ' : Env → Prop}
     {WT : Program → Value → Prop} (hAd : O.Admissible WT P)
-    {Γ : List (Id × Ty)} {x : Id} {A B : Ty} {body : Expr} (hA : Ground A)
-    (hx : NotFree x (erase B)) (hB : ∀ env r, HasType O P env r B → HasType O P env r (erase B))
-    (hsA : ShapeTyped O P A) (hsB : TypedShape O P (erase B))
+    {Γ : List (Id × Ty)} {x : Id} {A B : Ty} {body : Expr} (hA : Ground A) (hE : Erasable B)
+    (hsA : ShapeTyped O P A) (hsB : TypedShape O P (ground B))
     (hΦ : ∀ env v, Φ env → Φ' (env_bind env x v))
     (hb : SemTypedIn O P Φ' ((x, A) :: Γ) body B) (hadm : LamAdmissible O P [.Param x A] body) :
     SemTypedIn O P Φ Γ (.Lambda [.Param x A] body) (.PiType [.Param x A] B) := by
@@ -217,22 +386,27 @@ theorem semTyped_lam (hO : O.Sound) (hV : RespectsValues O) {Φ Φ' : Env → Pr
   have henv : ∀ v, Env.Env (env_types env) (append_env [.Binding x v] (env_vars env)) =
       env_bind env x v := fun v => by cases env; rfl
   have hres : ∀ v r, HasType O P env v A → EvalsH O P (env_bind env x v) body r →
-      HasType O P env r (erase B) := fun v r hv hr => by
+      HasType O P env r (ground B) := fun v r hv hr => by
     obtain ⟨r', hr', ht⟩ := body_reduces v hv
     rw [EvalsH.unique hO hr hr'.toH]
-    exact hasType_of_bind hO hV hx (hB _ _ ht)
+    exact hasType_of_bind hO hV (notFree_ground x B) (hasType_ground hO hE hAd ht)
+  have hgA : ground_params (O.resolve_params (env_types env) [.Param x A]) = [A] := by
+    rw [resolve_params_cons hO, resolve_params_nil hO, hA.resolve hO]
+    simp [ground_params, hA.ground]
   refine reduces_lambda hO rfl ?_ (fun vs bs r hvs hbs hr => ?_) (fun vs bs r hvs hbs hr => ?_)
     (fun vs bs hvs hbs => ?_) (hadm _)
   · simp only [param_types]
     rw [resolve_cons hO, resolve_nil hO, resolve_params_cons hO, resolve_params_nil hO,
       hA.resolve hO]
     simp [erase_all, erase_params]
-  · simp only [erase_params, hA.erase] at hvs
+  · rw [hgA] at hvs
+    rw [hE.resolve hO]
     obtain ⟨v, rfl, hv⟩ := mayHaveTypes_ground hA hAd hvs
     simp only [param_ids] at hbs
     rw [bind_all_single hbs, henv] at hr
     exact hres v r hv hr
-  · simp only [erase_params, hA.erase] at hvs
+  · rw [hgA] at hvs
+    rw [hE.resolve hO]
     obtain ⟨v, rfl, hv⟩ := mayHaveShapes_ground hA hAd hvs
     simp only [param_ids] at hbs
     rw [bind_all_single hbs, henv] at hr
@@ -246,16 +420,19 @@ theorem semTyped_lam (hO : O.Sound) (hV : RespectsValues O) {Φ Φ' : Env → Pr
 one that refers to the variables of the context. The semantics types a closure on the values
 that aren't determined not to have the parameter's type, so the rule asks that these values have
 it (the semantics decides the type), and it asks of the results on the values of the erased
-parameter type that they be values of the erased result type. -/
+parameter type that they be values of the ground result type. -/
 theorem semTyped_lamGen (hO : O.Sound) (hV : RespectsValues O) {Φ Φ' : Env → Prop}
     {Γ : List (Id × Ty)} {x : Id} {A B : Ty} {body : Expr} (hxA : NotFree x A)
     (hdec : ∀ env, Sat O P Γ env → Φ env → ∀ v,
       ParamsMayHaveTypes O P env [v] [.Param x A] → HasType O P env v A)
-    (herased : ∀ env, Sat O P Γ env → Φ env → ∀ v r, MayHaveTypes O P env [v] [erase A] →
-      EvalsH O P (env_bind env x v) body r → HasType O P env r (erase B))
+    (herased : ∀ env, Sat O P Γ env → Φ env → ∀ v r,
+      MayHaveTypes O P env [v] [ground (O.resolve (env_types env) A)] →
+      EvalsH O P (env_bind env x v) body r →
+      HasType O P env r (ground (O.resolve (env_types env) B)))
     (hshape : ∀ env, Sat O P Γ env → Φ env → ∀ v r,
-      MayHaveShapes O P env [v] [erase A] →
-      EvalsH O P (env_bind env x v) body r → HasShape O P env r (erase B))
+      MayHaveShapes O P env [v] [ground (O.resolve (env_types env) A)] →
+      EvalsH O P (env_bind env x v) body r →
+      HasShape O P env r (ground (O.resolve (env_types env) B)))
     (hΦ : ∀ env v, Φ env → Φ' (env_bind env x v))
     (hb : SemTypedIn O P Φ' ((x, A) :: Γ) body B) (hadm : LamAdmissible O P [.Param x A] body) :
     SemTypedIn O P Φ Γ (.Lambda [.Param x A] body) (.PiType [.Param x A] B) := by
@@ -271,12 +448,14 @@ theorem semTyped_lamGen (hO : O.Sound) (hV : RespectsValues O) {Φ Φ' : Env →
     match vs, hbs with
     | [v], hbs =>
       rw [bind_all_single hbs, henv] at hr
-      exact herased env hs hφ v r (by simpa [erase_params] using hvs) hr
+      exact herased env hs hφ v r
+        (by simpa [resolve_params_cons hO, resolve_params_nil hO, ground_params] using hvs) hr
   · simp only [param_ids] at hbs
     match vs, hbs with
     | [v], hbs =>
       rw [bind_all_single hbs, henv] at hr
-      exact hshape env hs hφ v r (by simpa [erase_params] using hvs) hr
+      exact hshape env hs hφ v r
+        (by simpa [resolve_params_cons hO, resolve_params_nil hO, ground_params] using hvs) hr
   · simp only [param_ids] at hbs
     match vs, hbs with
     | [v], hbs =>
@@ -302,7 +481,7 @@ theorem semTyped_app (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
 and every other free variable with itself. This is SystemFR's substitution of a variable for
 the parameter in the result type of an application. -/
 def Renames (x z : Id) (B B' : Ty) : Prop :=
-  ∃ ps, pair_type [] B B' = some ps ∧
+  ∀ tys, ∃ ps, pair_type tys tys [] B B' = some ps ∧
     ∀ a b, IdPair.IdPair a b ∈ ps → (a = x ∧ b = z) ∨ (a = b ∧ a ≠ x)
 
 theorem lookup_of_evals_var {tys : List TypeBinding} {vars : List Binding} {z : Id} {v : Value}
@@ -328,7 +507,7 @@ theorem semTyped_app_var (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
       (paramsHaveTypes_cons.mpr ⟨hA, paramsHaveTypes_nil⟩) fun bs hbs => ?_
     simp only [param_ids] at hbs
     rw [bind_all_single hbs]
-    obtain ⟨ps, hps, hp⟩ := hr
+    obtain ⟨ps, hps, hp⟩ := hr tys
     refine ⟨[], ps, hps, Rel.of_captures ((captures_iff _ _ _).2 fun a b hm => ?_)⟩
     rw [lookup_eq]
     rcases hp a b hm with ⟨rfl, rfl⟩ | ⟨rfl, hne⟩
@@ -393,87 +572,6 @@ theorem semTyped_app_fn (hO : O.Sound) (hT : Total P) {Φ : Env → Prop} {Γ : 
   rw [eval_list_mono hO (by omega) hm]
   exact apply_mono hO (by omega) hk
 
-/-- A function of one parameter of a type of `Ground` is a function of the erased type. -/
-theorem hasType_pi_erase (hO : O.Sound) {env : Env} {f : Value} {y : Id} {A B : Ty}
-    {WT : Program → Value → Prop} (hAd : O.Admissible WT P)
-    (hA : Ground A) (h : HasType O P env f (.PiType [.Param y A] B)) :
-    HasType O P env f (.FunctionType [A] (erase B)) := by
-  obtain ⟨params, body, cenv, rfl, hadm, heq, hpart, hterm⟩ := hasType_pi.mp h
-  have hsingle : ∀ {vs}, ¬ O.DetA (.have_types P env vs [A]) false →
-      ∃ v, vs = [v] ∧ HasType O P env v A := fun hd => mayHaveTypes_ground hA hAd hd
-  -- whenever the closure returns on a value of `A`, the result is of the erased result type
-  have hres : ∀ vs fuel r, apply O.highA P true fuel (.ClosureV params body cenv) vs = .Ok r →
-      ¬ O.DetA (.have_types P env vs [A]) false → HasType O P env r (erase B) := by
-    intro vs fuel r hr hd
-    obtain ⟨v, rfl, -⟩ := hsingle hd
-    refine (hpart [v] fuel r [.Binding y v] (by simp [param_ids, bind_all]) hr).2.1 ?_
-    simp only [erase_params, hA.erase]
-    exact hd
-  have hresS : ∀ vs fuel r, apply O.highA P true fuel (.ClosureV params body cenv) vs = .Ok r →
-      ¬ O.DetA (.have_shapes P env vs [A]) false → HasShape O P env r (erase B) := by
-    intro vs fuel r hr hd
-    obtain ⟨v, rfl, -⟩ := mayHaveShapes_ground hA hAd hd
-    refine (hpart [v] fuel r [.Binding y v] (by simp [param_ids, bind_all]) hr).1 ?_
-    simp only [erase_params, hA.erase]
-    exact hd
-  have hfun : O.DetA (.function_has_type P env (.ClosureV params body cenv) [A] (erase B))
-      true := by
-    refine Oracle.DetA.step fun qa hqa => ?_
-    simp only [Oracle.rhsWith, decide_eq_true_eq]
-    intro vs fuel r
-    by_cases hr : apply_with O qa P true fuel (.ClosureV params body cenv) vs = .Ok r <;>
-      simp [hr]
-    have hr := hqa.apply_high hr
-    simp only [erase_all, hA.erase, erase_erase]
-    refine ⟨?_, ?_⟩
-    · by_cases hd : O.DetA (.have_shapes P env vs [A]) false
-      · simp [hqa _ _ hd]
-      · simp [hqa _ _ (hresS vs fuel r hr hd)]
-    · by_cases hd : O.DetA (.have_types P env vs [A]) false
-      · simp [hqa _ _ hd]
-      · simp [hqa _ _ (hres vs fuel r hr hd)]
-  have hterm' : O.DetA (.function_terminates P env (.ClosureV params body cenv) [A]) true := by
-    cases P with
-    | Program fs cs ss is eq ft =>
-      cases ft
-      · exact Oracle.DetA.leaf fun _ _ => rfl
-      · refine Oracle.DetA.step fun qa hqa => ?_
-        simp only [Oracle.rhsWith, decide_eq_true_eq]
-        intro vs
-        simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq]
-        by_cases hd : O.DetA
-            (.have_types (.Program fs cs ss is eq .TotalFunctions) env vs [A]) false
-        · exact Or.inl (hqa _ _ hd)
-        · obtain ⟨v, rfl, hv⟩ := hsingle hd
-          obtain ⟨fuel, r, hr⟩ := hterm rfl [v]
-            (paramsHaveTypes_cons.mpr ⟨hv, paramsHaveTypes_nil⟩).may
-          exact Or.inr ⟨fuel, r, hqa.apply_low hr⟩
-  refine Oracle.DetA.step fun qa hqa => ?_
-  simp only [Oracle.rhsWith]
-  rw [hqa _ _ hfun, hqa _ _ hterm']
-  simp only [Bool.and_true, decide_eq_true_eq]
-  rw [heq, resolve_params_cons hO, resolve_params_nil hO, resolve_cons hO, resolve_nil hO,
-    hA.resolve hO]
-  simp [erase_params, erase_all, hadm]
-
-/-- The types whose values are values of their erasure, as `hasType_erase` proves. -/
-inductive Erasable : Ty → Prop
-  | same {B} : erase B = B → Erasable B
-  | pi {y A B} : Ground A → Erasable (.PiType [.Param y A] B)
-  | refine {x u p} : Erasable u → Erasable (.RefinementType x u p)
-
-/-- A value of a type of `Erasable` is a value of the erasure of the type. -/
-theorem hasType_erase (hO : O.Sound) {env : Env} {v : Value} {B : Ty} (hB : Erasable B)
-    {WT : Program → Value → Prop} (hAd : O.Admissible WT P)
-    (h : HasType O P env v B) : HasType O P env v (erase B) := by
-  induction hB with
-  | same he => rw [he]; exact h
-  | pi hA =>
-    simp only [erase, erase_params, hA.erase]
-    exact hasType_pi_erase hO (hAd := hAd) hA h
-  | refine _ ih =>
-    simp only [erase]
-    exact ih (hasType_refinement.mp h).1
 
 end
 

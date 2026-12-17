@@ -55,7 +55,7 @@ theorem mem_bag_elems {x : Value} : ∀ {xs : List BagEntry},
 theorem hasType_bag {env : Env} {v : Value} {t : Ty} :
     HasType O P env v (.BagType t) ↔
       ∃ b xs, v = .BagV b xs ∧ erase b = erase (O.resolve (env_types env) t) ∧ (∀ x n, BagEntry.BagEntry x n ∈ xs → 0 < n ∧ HasType O P env x t) ∧
-        ∃ n, distinct_values O.lowA P n (bag_elems xs) = .Ok true := by
+        ∃ n, distinct_values O P n (bag_elems xs) = .Ok true := by
   constructor
   · intro h
     have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
@@ -93,7 +93,7 @@ theorem bag_remove_eq (hO : O.Sound) {m : Int} {v : Value} : ∀ {xs : List BagE
       ((bag_elems xs).Nodup → (bag_elems ys).Nodup ∧ v ∉ bag_elems ys)
   | [], _ => ⟨[], by simp [bag_remove], by simp, fun _ => by simp [bag_elems]⟩
   | .BagEntry x k :: rest, h => by
-    rw [bag_remove]
+    rw [bag_remove, Oracle.lowA_value_eq]
     rw [h x (by simp [bag_elems])]
     by_cases hx : x = v
     · subst hx
@@ -157,7 +157,7 @@ theorem bag_merge_good (hO : O.Sound) {m : Int} {env : Env} {t : Ty} {op : BagOp
     rw [bag_merge]
     obtain ⟨hxL, hxt⟩ := hxs x n List.mem_cons_self
     obtain ⟨k, hk⟩ := bag_get_ok hO (xs := ys) (v := x) fun y hy => hE y (hys y hy) x hxL
-    rw [hk]
+    rw [Oracle.lowA_bag_get, hk]
     dsimp only
     obtain ⟨zs, hzs, hzg, hzk⟩ := bag_set_good hO (n := bag_combine op n k)
       (fun y hy => hE y (hacc y hy) x hxL) hg hxt
@@ -180,7 +180,7 @@ theorem bag_add_all_good (hO : O.Sound) {m : Int} {env : Env} {t : Ty}
     rw [bag_add_all]
     obtain ⟨hxL, hxt⟩ := hxs x n List.mem_cons_self
     obtain ⟨k, hk⟩ := bag_get_ok hO (xs := acc) (v := x) fun y hy => hE y (hacc y hy) x hxL
-    rw [hk]
+    rw [Oracle.lowA_bag_get, hk]
     dsimp only
     obtain ⟨zs, hzs, hzg, hzk⟩ := bag_set_good hO (n := k + n)
       (fun y hy => hE y (hacc y hy) x hxL) hg hxt
@@ -500,6 +500,7 @@ theorem Typed.finiteMap (hO : O.Sound) {ps : List ExprPair} {d : Expr} {t u : Ty
       rw [eval, hzs]
       dsimp only
       rw [eval_mono hO hm1 h1]
+      rfl
 
 /-- A finite bag of elements of a type, with integer counts. -/
 theorem Typed.finiteBag (hO : O.Sound) {ps : List ExprPair} {t : Ty}
@@ -523,6 +524,7 @@ theorem Typed.finiteBag (hO : O.Sound) {ps : List ExprPair} {t : Ty}
     refine ⟨.BagV (O.resolve (env_types env) t) zs, ⟨Max.max n N, ?_⟩,
       hasType_bag.mpr ⟨_, zs, rfl, rfl, hzg.1, distinct_of_nodup hO (hEm.sub hzk) hzg.2⟩⟩
     rw [eval, hzs]
+    rfl
 
 end
 

@@ -56,7 +56,7 @@ theorem hasType_map {env : Env} {v : Value} {t u : Ty} :
       ∃ kt vt xs d, v = .MapV kt vt xs d ∧ erase kt = erase (O.resolve (env_types env) t) ∧
         erase vt = erase (O.resolve (env_types env) u) ∧ HasType O P env d u ∧
         (∀ k w, MapEntry.MapEntry k w ∈ xs → HasType O P env k t ∧ HasType O P env w u) ∧
-        ∃ n, distinct_values O.lowA P n (map_keys xs) = .Ok true := by
+        ∃ n, distinct_values O P n (map_keys xs) = .Ok true := by
   constructor
   · intro h
     have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
@@ -96,7 +96,7 @@ theorem map_remove_eq (hO : O.Sound) {m : Int} {k : Value} : ∀ {xs : List MapE
       ((map_keys xs).Nodup → (map_keys ys).Nodup ∧ k ∉ map_keys ys)
   | [], _ => ⟨[], by simp [map_remove], by simp, fun _ => by simp [map_keys]⟩
   | .MapEntry x w :: rest, h => by
-    rw [map_remove]
+    rw [map_remove, Oracle.lowA_value_eq]
     rw [h x (by simp [map_keys])]
     dsimp only
     by_cases hx : x = k
@@ -147,7 +147,7 @@ theorem map_without_eq (hO : O.Sound) {m : Int} {ks : List Value} : ∀ {xs : Li
       ((map_keys xs).Nodup → (map_keys ys).Nodup)
   | [], _ => ⟨[], by simp [map_without], by simp, fun _ => by simp [map_keys]⟩
   | .MapEntry k w :: rest, h => by
-    rw [map_without]
+    rw [map_without, Oracle.lowA_set_contains]
     rw [set_contains_eq hO (h k (by simp [map_keys]))]
     dsimp only
     obtain ⟨ys, hys, hsub, hnd⟩ := map_without_eq hO (xs := rest) fun x hx =>
@@ -182,7 +182,7 @@ theorem map_take_good (hO : O.Sound) {m : Int} {env : Env} {t u : Ty} {xs : List
     rw [map_take]
     obtain ⟨hkL, hkt⟩ := hks k List.mem_cons_self
     obtain ⟨a, ha⟩ := map_get_ok hO (d := d) (xs := xs) fun x hx => hE x (hxs x hx) k hkL
-    rw [ha]
+    rw [Oracle.lowA_map_get, ha]
     dsimp only
     have hau : HasType O P env a u := by
       rcases map_get_val hO ha with rfl | ⟨x, hx⟩

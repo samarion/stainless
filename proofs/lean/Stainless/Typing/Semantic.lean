@@ -117,8 +117,10 @@ def Total : Program → Prop
 value of the result type, both at the erased types and at the dependent ones. -/
 def PiPartial (env : Env) (f : Value) (ps : List Param) (to : Ty) : Prop :=
   ∀ vs fuel r bs, bind_all (param_ids ps) vs = .Ok bs → apply O.highA P true fuel f vs = .Ok r →
-    (MayHaveShapes O P env vs (erase_params ps) → HasShape O P env r (erase to)) ∧
-    (MayHaveTypes O P env vs (erase_params ps) → HasType O P env r (erase to)) ∧
+    (MayHaveShapes O P env vs (ground_params (O.resolve_params (env_types env) ps)) →
+      HasShape O P env r (ground (O.resolve (env_types env) to))) ∧
+    (MayHaveTypes O P env vs (ground_params (O.resolve_params (env_types env) ps)) →
+      HasType O P env r (ground (O.resolve (env_types env) to))) ∧
     (ParamsMayHaveTypes O P env vs ps →
       HasType O P (.Env (env_types env) (append_env bs (env_vars env))) r to)
 
@@ -447,10 +449,10 @@ theorem piPartial_iff {env : Env} {f : Value} {ps : List Param} {to : Ty} :
       rw [apply_highA]; exact apply_with_ok_mono (Oracle.ConsistentA.below_high hqa) h2
     obtain ⟨hs, ha, hb⟩ := h vs fuel r bs h1 h2'
     refine ⟨?_, ?_, ?_⟩
-    · by_cases hd : O.DetA (.have_shapes P env vs (erase_params ps)) false
+    · by_cases hd : O.DetA (.have_shapes P env vs (ground_params (O.resolve_params (env_types env) ps))) false
       · exact Or.inl (hqa _ _ hd)
       · exact Or.inr (hqa _ _ (hs hd))
-    · by_cases hd : O.DetA (.have_types P env vs (erase_params ps)) false
+    · by_cases hd : O.DetA (.have_types P env vs (ground_params (O.resolve_params (env_types env) ps))) false
       · exact Or.inl (hqa _ _ hd)
       · exact Or.inr (hqa _ _ (ha hd))
     · by_cases hd : O.DetA (.params_have_types P env vs ps) false
@@ -697,20 +699,22 @@ theorem piTerminates_closure (hO : O.Sound) {env : Env} {params ps : List Param}
 /-- Pi introduction, SystemFR's rule: a lambda whose body reduces at the result type on all
 values of the parameter types. The lambda's parameters and the type's are named alike, so that
 the body's environment is the one that interprets the result type. The semantics also types the
-result at the erased types, on the values of the erased parameter types where the body
+result at the ground types, on the values of the ground parameter types where the body
 returns. -/
 theorem hasType_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body : Expr} {to : Ty}
     (hids : param_ids params = param_ids ps)
     (herase : erase_all (O.resolve_all (env_types env) (param_types params)) =
       erase_params (O.resolve_params (env_types env) ps))
-    (herased : ∀ vs bs r, MayHaveTypes O P env vs (erase_params ps) →
+    (herased : ∀ vs bs r,
+      MayHaveTypes O P env vs (ground_params (O.resolve_params (env_types env) ps)) →
       bind_all (param_ids ps) vs = .Ok bs →
       EvalsH O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
-      HasType O P env r (erase to))
-    (hshape : ∀ vs bs r, MayHaveShapes O P env vs (erase_params ps) →
+      HasType O P env r (ground (O.resolve (env_types env) to)))
+    (hshape : ∀ vs bs r,
+      MayHaveShapes O P env vs (ground_params (O.resolve_params (env_types env) ps)) →
       bind_all (param_ids ps) vs = .Ok bs →
       EvalsH O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
-      HasShape O P env r (erase to))
+      HasShape O P env r (ground (O.resolve (env_types env) to)))
     (hb : ∀ vs bs, ParamsMayHaveTypes O P env vs ps → bind_all (param_ids ps) vs = .Ok bs →
       Reduces O P (.Env (env_types env) (append_env bs (env_vars env))) body to)
     (hadm : admissible O P (.ClosureV params body (capture env (.Lambda params body))) = true) :
@@ -733,14 +737,16 @@ theorem reduces_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body
     (hids : param_ids params = param_ids ps)
     (herase : erase_all (O.resolve_all (env_types env) (param_types params)) =
       erase_params (O.resolve_params (env_types env) ps))
-    (herased : ∀ vs bs r, MayHaveTypes O P env vs (erase_params ps) →
+    (herased : ∀ vs bs r,
+      MayHaveTypes O P env vs (ground_params (O.resolve_params (env_types env) ps)) →
       bind_all (param_ids ps) vs = .Ok bs →
       EvalsH O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
-      HasType O P env r (erase to))
-    (hshape : ∀ vs bs r, MayHaveShapes O P env vs (erase_params ps) →
+      HasType O P env r (ground (O.resolve (env_types env) to)))
+    (hshape : ∀ vs bs r,
+      MayHaveShapes O P env vs (ground_params (O.resolve_params (env_types env) ps)) →
       bind_all (param_ids ps) vs = .Ok bs →
       EvalsH O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
-      HasShape O P env r (erase to))
+      HasShape O P env r (ground (O.resolve (env_types env) to)))
     (hb : ∀ vs bs, ParamsMayHaveTypes O P env vs ps → bind_all (param_ids ps) vs = .Ok bs →
       Reduces O P (.Env (env_types env) (append_env bs (env_vars env))) body to)
     (hadm : admissible O P (.ClosureV params body (capture env (.Lambda params body))) = true) :

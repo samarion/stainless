@@ -90,13 +90,13 @@ theorem sim_have_types {P : Program} {env : Env} {vs : List Value} {ts : List Ty
   cases q' <;> try exact h.elim
   rename_i P' env' ws us
   obtain ⟨tys', v2⟩ := env'
-  obtain ⟨rfl, rfl, hv, rho, hg⟩ := h
+  obtain ⟨rfl, hv, rho, hg⟩ := h
   intro d qa qa' HG H
   cases vs <;> cases ws <;> simp [EVs] at hv <;> cases ts <;> cases us <;>
     simp only [pair_types] at hg <;> (try exact (G.not_none hg).elim) <;>
     simp only [Oracle.rhsWith] <;> (try exact Imp.refl _ _)
   rw [G.join_iff] at hg
-  exact Imp.and (Hpos H ⟨rfl, rfl, hv.1, rho, hg.1⟩) (Hpos H ⟨rfl, rfl, hv.2, rho, hg.2⟩)
+  exact Imp.and (Hpos H ⟨rfl, hv.1, rho, hg.1⟩) (Hpos H ⟨rfl, hv.2, rho, hg.2⟩)
 
 theorem sim_params {P : Program} {env : Env} {vs : List Value} {ps : List Param} {q' : Question}
     (h : QE (.params_have_types P env vs ps) q') :
@@ -105,15 +105,15 @@ theorem sim_params {P : Program} {env : Env} {vs : List Value} {ps : List Param}
   cases q' <;> try exact h.elim
   rename_i P' env' ws qs
   obtain ⟨tys', v2⟩ := env'
-  obtain ⟨rfl, rfl, hv, rho, hg⟩ := h
+  obtain ⟨rfl, hv, rho, hg⟩ := h
   intro d qa qa' HG H
   cases vs <;> cases ws <;> simp [EVs] at hv <;> rcases ps with _ | ⟨⟨x, t⟩, ps⟩ <;>
     rcases qs with _ | ⟨⟨y, u⟩, qs⟩ <;>
     simp only [pair_params] at hg <;> (try exact (G.not_none hg).elim) <;>
     simp only [Oracle.rhsWith] <;> (try exact Imp.refl _ _)
   rw [G.join_iff] at hg
-  exact Imp.and (Hpos H ⟨rfl, rfl, hv.1, rho, hg.1⟩)
-    (Hpos H ⟨rfl, rfl, hv.2, _, hg.2.cons x y hv.1⟩)
+  exact Imp.and (Hpos H ⟨rfl, hv.1, rho, hg.1⟩)
+    (Hpos H ⟨rfl, hv.2, _, hg.2.cons x y hv.1⟩)
 
 theorem sim_all_have_type {P : Program} {env : Env} {vs : List Value} {t : Ty} {q' : Question}
     (h : QE (.all_have_type P env vs t) q') : Sim O pos (.all_have_type P env vs t) q' := by
@@ -121,11 +121,11 @@ theorem sim_all_have_type {P : Program} {env : Env} {vs : List Value} {t : Ty} {
   cases q' <;> try exact h.elim
   rename_i P' env' ws u
   obtain ⟨tys', v2⟩ := env'
-  obtain ⟨rfl, rfl, hv, hg⟩ := h
+  obtain ⟨rfl, hv, hg⟩ := h
   intro d qa qa' HG H
   cases vs <;> cases ws <;> simp [EVs] at hv <;>
     simp only [Oracle.rhsWith] <;> (try exact Imp.refl _ _)
-  exact Imp.and (Hpos H ⟨rfl, rfl, hv.1, hg⟩) (Hpos H ⟨rfl, rfl, hv.2, hg⟩)
+  exact Imp.and (Hpos H ⟨rfl, hv.1, hg⟩) (Hpos H ⟨rfl, hv.2, hg⟩)
 
 theorem sim_bag {P : Program} {env : Env} {xs : List BagEntry} {t : Ty} {q' : Question}
     (h : QE (.bag_has_type P env xs t) q') : Sim O pos (.bag_has_type P env xs t) q' := by
@@ -133,12 +133,12 @@ theorem sim_bag {P : Program} {env : Env} {xs : List BagEntry} {t : Ty} {q' : Qu
   cases q' <;> try exact h.elim
   rename_i P' env' ys u
   obtain ⟨tys', v2⟩ := env'
-  obtain ⟨rfl, rfl, hv, hg⟩ := h
+  obtain ⟨rfl, hv, hg⟩ := h
   intro d qa qa' HG H
   rcases xs with _ | ⟨⟨x, n⟩, xs⟩ <;> rcases ys with _ | ⟨⟨y, m⟩, ys⟩ <;> simp [EB] at hv <;>
     simp only [Oracle.rhsWith] <;> (try exact Imp.refl _ _)
   obtain ⟨⟨rfl, hx⟩, hr⟩ := hv
-  exact Imp.and (Imp.and (Imp.refl _ _) (Hpos H ⟨rfl, rfl, hx, hg⟩)) (Hpos H ⟨rfl, rfl, hr, hg⟩)
+  exact Imp.and (Imp.and (Imp.refl _ _) (Hpos H ⟨rfl, hx, hg⟩)) (Hpos H ⟨rfl, hr, hg⟩)
 
 theorem sim_map {P : Program} {env : Env} {xs : List MapEntry} {t u : Ty} {q' : Question}
     (h : QE (.map_has_type P env xs t u) q') : Sim O pos (.map_has_type P env xs t u) q' := by
@@ -146,13 +146,13 @@ theorem sim_map {P : Program} {env : Env} {xs : List MapEntry} {t u : Ty} {q' : 
   cases q' <;> try exact h.elim
   rename_i P' env' ys t' u'
   obtain ⟨tys', v2⟩ := env'
-  obtain ⟨rfl, rfl, hv, hg, hg'⟩ := h
+  obtain ⟨rfl, hv, hg, hg'⟩ := h
   intro d qa qa' HG H
   rcases xs with _ | ⟨⟨k, x⟩, xs⟩ <;> rcases ys with _ | ⟨⟨l, y⟩, ys⟩ <;> simp [EM] at hv <;>
     simp only [Oracle.rhsWith] <;> (try exact Imp.refl _ _)
   obtain ⟨⟨hk, hx⟩, hr⟩ := hv
-  exact Imp.and (Imp.and (Hpos H ⟨rfl, rfl, hk, hg⟩) (Hpos H ⟨rfl, rfl, hx, hg'⟩))
-    (Hpos H ⟨rfl, rfl, hr, hg, hg'⟩)
+  exact Imp.and (Imp.and (Hpos H ⟨rfl, hk, hg⟩) (Hpos H ⟨rfl, hx, hg'⟩))
+    (Hpos H ⟨rfl, hr, hg, hg'⟩)
 
 theorem sim_sigma {P : Program} {env : Env} {vs : List Value} {ps : List Param} {to : Ty}
     {q' : Question} (h : QE (.sigma_has_type P env vs ps to) q') :
@@ -161,7 +161,7 @@ theorem sim_sigma {P : Program} {env : Env} {vs : List Value} {ps : List Param} 
   cases q' <;> try exact h.elim
   rename_i P' env' ws qs to'
   obtain ⟨tys', v2⟩ := env'
-  obtain ⟨rfl, rfl, hv, rho, hg⟩ := h
+  obtain ⟨rfl, hv, rho, hg⟩ := h
   intro d qa qa' HG H
   rw [G.join_iff] at hg
   obtain ⟨hp, ht⟩ := hg
@@ -170,12 +170,12 @@ theorem sim_sigma {P : Program} {env : Env} {vs : List Value} {ps : List Param} 
   · simp only [bind_pairs_seq] at ht
     rcases vs with _ | ⟨v, _ | ⟨v', vs⟩⟩ <;> rcases ws with _ | ⟨w, _ | ⟨w', ws⟩⟩ <;>
       simp [EVs] at hv <;> simp only [Oracle.rhsWith] <;> (try exact Imp.refl _ _)
-    exact Hpos H ⟨rfl, rfl, hv, rho, ht⟩
+    exact Hpos H ⟨rfl, hv, rho, ht⟩
   · rw [G.join_iff] at hp
     simp only [bind_pairs_seq] at ht
     cases vs <;> cases ws <;> simp [EVs] at hv <;> simp only [Oracle.rhsWith] <;>
       (try exact Imp.refl _ _)
-    refine Imp.and (Hpos H ⟨rfl, rfl, hv.1, rho, hp.1⟩) (Hpos H ⟨rfl, rfl, hv.2, ?_⟩)
+    refine Imp.and (Hpos H ⟨rfl, hv.1, rho, hp.1⟩) (Hpos H ⟨rfl, hv.2, ?_⟩)
     exact ⟨_, G.join_iff.mpr ⟨hp.2.cons x y hv.1, ht.cons x y hv.1⟩⟩
 
 end

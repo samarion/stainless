@@ -62,14 +62,8 @@ theorem hasType_typeParameter {env : Env} {v : Value} {x y : Id} {u : Ty}
     {uenv : List TypeBinding} (hx : lookup_type (env_types env) x = some (.TypeBinding y u uenv)) :
     HasType O P env v (.TypeParameter x) ↔ HasType O P (.Env uenv []) v u := by
   constructor
-  · intro h
-    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
-    simp only [Oracle.rhsWith, hx] at this
-    exact (Oracle.fillA_true rfl).mp this
-  · intro h
-    refine Oracle.DetA.step fun qa hqa => ?_
-    simp only [Oracle.rhsWith, hx]
-    exact hqa _ _ h
+  · intro h; exact Oracle.DetA.of_rhs h fun qa => (Oracle.rhsWith_tparam qa hx).symm
+  · intro h; exact Oracle.DetA.of_rhs h fun qa => Oracle.rhsWith_tparam qa hx
 
 end
 

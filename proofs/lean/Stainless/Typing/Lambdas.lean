@@ -44,6 +44,10 @@ theorem erase : ∀ {ps : List Param}, GroundParams ps → erase_params ps = par
   | _, .nil => by simp [erase_params, param_types]
   | _, .cons hA hps => by simp [erase_params, param_types, hA.erase, hps.erase]
 
+theorem ground : ∀ {ps : List Param}, GroundParams ps → ground_params ps = param_types ps
+  | _, .nil => by simp [ground_params, param_types]
+  | _, .cons hA hps => by simp [ground_params, param_types, hA.ground, hps.ground]
+
 theorem mem {ps : List Param} (h : GroundParams ps) : ∀ A ∈ param_types ps, Ground A := by
   induction h with
   | nil => simp [param_types]
@@ -226,12 +230,13 @@ theorem argsHaveTypes_of_shapes {env : Env} : ∀ {vs : List Value} {Ts : List T
     .cons (hs _ List.mem_cons_self env _ h1)
       (argsHaveTypes_of_shapes (fun T hT => hs T (List.mem_cons_of_mem _ hT)) h2)
 
-/-- Pi introduction under a context, for parameters of types of `Ground` and a result type whose
-values are values of its erasure. The result type may refer to the parameters. -/
+/-- Pi introduction under a context, for parameters of types of `Ground` and a result type of
+`Erasable`, whose values are values of its ground type. The result type may refer to the
+parameters. -/
 theorem semTyped_lams {WT : Program → Value → Prop} (hAd : O.Admissible WT P) (hO : O.Sound) (hV : RespectsValues O) {Φ Φ' : Env → Prop}
     {Γ : List (Id × Ty)} {ps : List Param} {B : Ty} {body : Expr} (hg : GroundParams ps)
-    (hx : ∀ x, NotFree x (erase B)) (hB : ∀ env r, HasType O P env r B → HasType O P env r (erase B))
-    (hsA : ∀ A ∈ param_types ps, ShapeTyped O P A) (hsB : TypedShape O P (erase B))
+    (hE : Erasable B)
+    (hsA : ∀ A ∈ param_types ps, ShapeTyped O P A) (hsB : TypedShape O P (ground B))
     (hΦ : ∀ tys vars vs bs, Φ (.Env tys vars) → bind_all (param_ids ps) vs = .Ok bs →
       Φ' (.Env tys (append_env bs vars)))
     (hb : SemTypedIn O P Φ' (paramsCtx ps ++ Γ) body B) (hadm : LamAdmissible O P ps body) :
@@ -243,17 +248,19 @@ theorem semTyped_lams {WT : Program → Value → Prop} (hAd : O.Admissible WT P
     fun vs bs hv hbs => hb _ (sat_append hO hV hs hg hbs hv) (hΦ tys vars vs bs hφ hbs)
   have hres : ∀ vs bs r, ArgsHaveTypes O P (.Env tys vars) vs (param_types ps) →
       bind_all (param_ids ps) vs = .Ok bs → EvalsH O P (.Env tys (append_env bs vars)) body r →
-      HasType O P (.Env tys vars) r (erase B) := fun vs bs r hv hbs hr => by
+      HasType O P (.Env tys vars) r (ground B) := fun vs bs r hv hbs hr => by
     obtain ⟨r', hr', ht⟩ := body_reduces vs bs hv hbs
     rw [EvalsH.unique hO hr hr'.toH]
-    exact (hasType_append hO hV fun y _ _ => hx y).mp (hB _ _ ht)
+    exact (hasType_append hO hV fun y _ _ => notFree_ground y B).mp (hasType_ground hO hE hAd ht)
   refine reduces_lambda hO rfl ?_ (fun vs bs r hvs hbs hr => ?_) (fun vs bs r hvs hbs hr => ?_)
     (fun vs bs hvs hbs => ?_) (hadm _)
   · simp only [env_types]
     rw [hg.resolve_all hO, hg.resolve hO, erase_all_param_types]
-  · rw [hg.erase] at hvs
+  · rw [env_types, hg.resolve hO, hg.ground] at hvs
+    rw [env_types, hE.resolve hO]
     exact hres vs bs r (mayHaveTypes_grounds (hAd := hAd) hg hvs) hbs hr
-  · rw [hg.erase] at hvs
+  · rw [env_types, hg.resolve hO, hg.ground] at hvs
+    rw [env_types, hE.resolve hO]
     exact hsB _ r (hres vs bs r (argsHaveTypes_of_shapes hsA
       (mayHaveShapes_grounds (hAd := hAd) hg hvs)) hbs hr)
   · exact body_reduces vs bs (paramsMayHaveTypes_grounds (hAd := hAd) hO hV hg hvs) hbs

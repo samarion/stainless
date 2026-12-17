@@ -37,10 +37,14 @@ structure RespectsValues (O : Oracle) : Prop where
     (w : Value), respects_bag_get O P fuel xs v ys w = true
   map_get : ∀ (P : Program) (fuel : Int) (xs : List MapEntry) (k d : Value) (ys : List MapEntry)
     (l e : Value), respects_map_get O P fuel xs k d ys l e = true
+  resolve : ∀ (tys1 : List TypeBinding) (t : Ty) (tys2 : List TypeBinding) (u : Ty),
+    respects_resolve O tys1 t tys2 u = true
+  resolve_all : ∀ (tys1 : List TypeBinding) (ts : List Ty) (tys2 : List TypeBinding) (us : List Ty),
+    respects_resolve_all O tys1 ts tys2 us = true
   admits : ∀ (P : Program) (v w : Value), respects_admits O P v w = true
 
 theorem Oracle.Respects.values {O : Oracle} (h : O.Respects) : RespectsValues O :=
-  ⟨h.value_eq, h.set_contains, h.subset, h.bag_get, h.map_get, h.admits⟩
+  ⟨h.value_eq, h.set_contains, h.subset, h.bag_get, h.map_get, h.resolve, h.resolve_all, h.admits⟩
 
 /-! ## Classes of propositions
 
@@ -250,26 +254,26 @@ variable {P : Program}
 to the variables that the match pairs: where the left one returns with some answers, the right
 one returns an equivalent value with answers that hold of more of the classes of assumptions. -/
 theorem eval_fw (hV : RespectsValues O) {qa qa' : Question → Bool} (H : GuardFw qa qa')
-    (n : Int) {e f : Expr} {rho : List IdPair} {v1 v2 : List Binding} (tys : List TypeBinding)
-    (h : G rho v1 v2 (pair_expr rho e f)) {v : Value}
-    (hv : eval_with O qa P true n (.Env tys v1) e = .Ok v) :
-    ∃ w, eval_with O qa' P true n (.Env tys v2) f = .Ok w ∧ EV v w := by
+    (n : Int) {e f : Expr} {rho : List IdPair} {v1 v2 : List Binding} (ta tb : List TypeBinding)
+    (h : G rho v1 v2 (pair_expr ta tb rho e f)) {v : Value}
+    (hv : eval_with O qa P true n (.Env ta v1) e = .Ok v) :
+    ∃ w, eval_with O qa' P true n (.Env tb v2) f = .Ok w ∧ EV v w := by
   have h1 := eval_with_guard_mono H.up.1 H.up.2 hv
   have hrr := eval_respects_k (P := P) (gd := true) (classAns_respects hV qa) _ n (Nat.le_refl _)
-    e f rho v1 v2 tys h
+    e f rho v1 v2 ta tb h
   rw [eval_withAnswers_eq, eval_withAnswers_eq] at hrr
   obtain ⟨w, hw, hvw⟩ := hrr.ok h1
   exact ⟨w, eval_with_guard_mono H.down.1 H.down.2 hw, hvw⟩
 
 /-- Where the right one returns, the left one returns an equivalent value. -/
 theorem eval_bw (hV : RespectsValues O) {qa qa' : Question → Bool} (H : GuardBw qa qa')
-    (n : Int) {e f : Expr} {rho : List IdPair} {v1 v2 : List Binding} (tys : List TypeBinding)
-    (h : G rho v1 v2 (pair_expr rho e f)) {w : Value}
-    (hw : eval_with O qa' P true n (.Env tys v2) f = .Ok w) :
-    ∃ v, eval_with O qa P true n (.Env tys v1) e = .Ok v ∧ EV v w := by
+    (n : Int) {e f : Expr} {rho : List IdPair} {v1 v2 : List Binding} (ta tb : List TypeBinding)
+    (h : G rho v1 v2 (pair_expr ta tb rho e f)) {w : Value}
+    (hw : eval_with O qa' P true n (.Env tb v2) f = .Ok w) :
+    ∃ v, eval_with O qa P true n (.Env ta v1) e = .Ok v ∧ EV v w := by
   have h1 := eval_with_guard_mono H.fw.up.1 H.fw.up.2 hw
   have hrr := eval_respects_k (P := P) (gd := true) (classAns_respects hV qa') _ n (Nat.le_refl _)
-    e f rho v1 v2 tys h
+    e f rho v1 v2 ta tb h
   rw [eval_withAnswers_eq, eval_withAnswers_eq] at hrr
   obtain ⟨v, hv, hvw⟩ := hrr.ok_r h1
   exact ⟨v, eval_with_guard_mono H.fw.down.1 H.fw.down.2 hv, hvw⟩
@@ -285,22 +289,22 @@ theorem GuardFw.agree {qa : Question → Bool} (H : GuardFw qa qa) : AgreeGuard 
 to the variables that the match pairs, with answers that answer the assumptions of a class alike,
 gives equivalent results. -/
 theorem eval_rr_resp (hV : RespectsValues O) {qa : Question → Bool} (H : GuardFw qa qa)
-    (n : Int) {e f : Expr} {rho : List IdPair} {v1 v2 : List Binding} (tys : List TypeBinding)
-    (h : G rho v1 v2 (pair_expr rho e f)) :
-    RR EV (eval_with O qa P true n (.Env tys v1) e) (eval_with O qa P true n (.Env tys v2) f) := by
+    (n : Int) {e f : Expr} {rho : List IdPair} {v1 v2 : List Binding} (ta tb : List TypeBinding)
+    (h : G rho v1 v2 (pair_expr ta tb rho e f)) :
+    RR EV (eval_with O qa P true n (.Env ta v1) e) (eval_with O qa P true n (.Env tb v2) f) := by
   have hrr := eval_respects_k (P := P) (gd := true) (classAns_respects hV qa) _ n (Nat.le_refl _)
-    e f rho v1 v2 tys h
+    e f rho v1 v2 ta tb h
   rw [eval_withAnswers_eq, eval_withAnswers_eq] at hrr
   rwa [eval_with_congr (fun _ => H.agree), eval_with_congr (fun _ => H.agree)]
 
 /-- With answers that agree on the assumptions of a class, guarded evaluation of two expressions
 that match gives equivalent results. -/
 theorem eval_rr_g (hV : RespectsValues O) {qa qa' : Question → Bool} (H : GuardEq qa qa')
-    (n : Int) {e f : Expr} {rho : List IdPair} {v1 v2 : List Binding} (tys : List TypeBinding)
-    (h : G rho v1 v2 (pair_expr rho e f)) :
-    RR EV (eval_with O qa P true n (.Env tys v1) e) (eval_with O qa' P true n (.Env tys v2) f) := by
+    (n : Int) {e f : Expr} {rho : List IdPair} {v1 v2 : List Binding} (ta tb : List TypeBinding)
+    (h : G rho v1 v2 (pair_expr ta tb rho e f)) :
+    RR EV (eval_with O qa P true n (.Env ta v1) e) (eval_with O qa' P true n (.Env tb v2) f) := by
   rw [← eval_with_congr (fun _ => H.agree)]
-  exact eval_rr_resp hV H.left n tys h
+  exact eval_rr_resp hV H.left n ta tb h
 
 theorem apply_fw (hV : RespectsValues O) {qa qa' : Question → Bool} (H : GuardFw qa qa')
     (n : Int) {f g : Value} {vs ws : List Value} (hf : EV f g) (hvs : EVs vs ws) {v : Value}
@@ -323,97 +327,126 @@ theorem apply_bw (hV : RespectsValues O) {qa qa' : Question → Bool} (H : Guard
   exact ⟨v, apply_with_guard_mono H.fw.down.1 H.fw.down.2 hv, hvw⟩
 
 theorem call_fw (hV : RespectsValues O) {qa qa' : Question → Bool} (H : GuardFw qa qa')
-    (n : Int) (f : Id) (tps : List Ty) (tenv : List TypeBinding) {vs ws : List Value}
-    (hvs : EVs vs ws) {v : Value} (hv : call_with O qa P true n f tps tenv vs = .Ok v) :
-    ∃ w, call_with O qa' P true n f tps tenv ws = .Ok w ∧ EV v w := by
+    (n : Int) (f : Id) {tps1 tps2 : List Ty} {tenv1 tenv2 : List TypeBinding} {rho ps : List IdPair}
+    (ht : pair_types tenv1 tenv2 rho tps1 tps2 = some ps) {vs ws : List Value}
+    (hvs : EVs vs ws) {v : Value} (hv : call_with O qa P true n f tps1 tenv1 vs = .Ok v) :
+    ∃ w, call_with O qa' P true n f tps2 tenv2 ws = .Ok w ∧ EV v w := by
   have h1 := call_with_guard_mono H.up.1 H.up.2 hv
   have hrr := (eqr_iff _ _).1
-    (call_respects (P := P) (gd := true) (classAns_respects hV qa) n f tps tenv hvs)
+    (call_respects' (P := P) (gd := true) (classAns_respects hV qa) n f ht hvs)
   rw [call_withAnswers_eq, call_withAnswers_eq] at hrr
   obtain ⟨w, hw, hvw⟩ := hrr.ok h1
   exact ⟨w, call_with_guard_mono H.down.1 H.down.2 hw, hvw⟩
 
 theorem call_bw (hV : RespectsValues O) {qa qa' : Question → Bool} (H : GuardBw qa qa')
-    (n : Int) (f : Id) (tps : List Ty) (tenv : List TypeBinding) {vs ws : List Value}
-    (hvs : EVs vs ws) {w : Value} (hw : call_with O qa' P true n f tps tenv ws = .Ok w) :
-    ∃ v, call_with O qa P true n f tps tenv vs = .Ok v ∧ EV v w := by
+    (n : Int) (f : Id) {tps1 tps2 : List Ty} {tenv1 tenv2 : List TypeBinding} {rho ps : List IdPair}
+    (ht : pair_types tenv1 tenv2 rho tps1 tps2 = some ps) {vs ws : List Value}
+    (hvs : EVs vs ws) {w : Value} (hw : call_with O qa' P true n f tps2 tenv2 ws = .Ok w) :
+    ∃ v, call_with O qa P true n f tps1 tenv1 vs = .Ok v ∧ EV v w := by
   have h1 := call_with_guard_mono H.fw.up.1 H.fw.up.2 hw
   have hrr := (eqr_iff _ _).1
-    (call_respects (P := P) (gd := true) (classAns_respects hV qa') n f tps tenv hvs)
+    (call_respects' (P := P) (gd := true) (classAns_respects hV qa') n f ht hvs)
   rw [call_withAnswers_eq, call_withAnswers_eq] at hrr
   obtain ⟨v, hv, hvw⟩ := hrr.ok_r h1
   exact ⟨v, call_with_guard_mono H.fw.down.1 H.fw.down.2 hv, hvw⟩
 
 end
 
+/-- Empty environments give no variable a value. -/
+theorem rel_nil_any (rho ps : List IdPair) : Rel rho ps [] [] := by
+  intro x y qs _ _
+  simp [equiv_lookup, unbound]
+
+/-- No pair relates no variable. -/
+theorem rel_nil_pairs (v1 v2 : List Binding) : Rel [] [] v1 v2 := by
+  intro x y qs hq hm
+  simp only [pair_var, Option.some.injEq] at hq
+  subst hq
+  exact absurd (hm _ List.mem_cons_self) (by simp)
+
+theorem lookup_none_of_not_bound {tys : List TypeBinding} {x : Id}
+    (h : ¬bound tys (.TypeParameter x) = true) : lookup_type tys x = none := by
+  cases hl : lookup_type tys x with
+  | none => rfl
+  | some b => exact absurd (by simp [bound, hl]) h
+
 /-! ## Equivalent questions -/
 
-/-- The types match, where the environments give equivalent values to the variables that the
-match pairs. -/
-def GT (v1 v2 : List Binding) (t u : Ty) : Prop := ∃ rho, G rho v1 v2 (pair_type rho t u)
-def GTs (v1 v2 : List Binding) (ts us : List Ty) : Prop :=
-  ∃ rho, G rho v1 v2 (pair_types rho ts us)
-def GPs (v1 v2 : List Binding) (ps qs : List Param) : Prop :=
-  ∃ rho, G rho v1 v2 (pair_params rho ps qs)
+/-- The types match in their type environments, where the environments give equivalent values
+to the variables that the match pairs. -/
+def GT (ta tb : List TypeBinding) (v1 v2 : List Binding) (t u : Ty) : Prop :=
+  ∃ rho, G rho v1 v2 (pair_type ta tb rho t u)
+def GTs (ta tb : List TypeBinding) (v1 v2 : List Binding) (ts us : List Ty) : Prop :=
+  ∃ rho, G rho v1 v2 (pair_types ta tb rho ts us)
+def GPs (ta tb : List TypeBinding) (v1 v2 : List Binding) (ps qs : List Param) : Prop :=
+  ∃ rho, G rho v1 v2 (pair_params ta tb rho ps qs)
 /-- The parameters match, and so do the types under them. -/
-def GPT (v1 v2 : List Binding) (ps qs : List Param) (t u : Ty) : Prop :=
-  ∃ rho, G rho v1 v2 (join_pairs (pair_params rho ps qs) (pair_type (bind_pairs ps qs rho) t u))
+def GPT (ta tb : List TypeBinding) (v1 v2 : List Binding) (ps qs : List Param) (t u : Ty) : Prop :=
+  ∃ rho, G rho v1 v2
+    (join_pairs (pair_params ta tb rho ps qs) (pair_type ta tb (bind_pairs ps qs rho) t u))
 /-- The parameters match, and so do the types under them, each parameter bound for the next
 ones. -/
-def GST (v1 v2 : List Binding) (ps qs : List Param) (t u : Ty) : Prop :=
+def GST (ta tb : List TypeBinding) (v1 v2 : List Binding) (ps qs : List Param) (t u : Ty) : Prop :=
   ∃ rho, G rho v1 v2
-    (join_pairs (pair_params rho ps qs) (pair_type (bind_pairs_seq ps qs rho) t u))
-def GE (v1 v2 : List Binding) (e f : Expr) : Prop := ∃ rho, G rho v1 v2 (pair_expr rho e f)
+    (join_pairs (pair_params ta tb rho ps qs) (pair_type ta tb (bind_pairs_seq ps qs rho) t u))
+def GE (ta tb : List TypeBinding) (v1 v2 : List Binding) (e f : Expr) : Prop :=
+  ∃ rho, G rho v1 v2 (pair_expr ta tb rho e f)
+/-- The types match in their type environments, under some pairing: the shape of a value at a
+type reads no variable. -/
+def ST (ta tb : List TypeBinding) (t u : Ty) : Prop :=
+  ∃ rho ps, pair_type ta tb rho t u = some ps
+def STs (ta tb : List TypeBinding) (ts us : List Ty) : Prop :=
+  ∃ rho ps, pair_types ta tb rho ts us = some ps
 
 /-- Equivalent questions. -/
 def QE : Question → Question → Prop
-  | .has_type P (.Env tys v1) v t, .has_type P' (.Env tys' v2) w u =>
-    P = P' ∧ tys = tys' ∧ EV v w ∧ GT v1 v2 t u
-  | .holds P (.Env tys v1) e, .holds P' (.Env tys' v2) f => P = P' ∧ tys = tys' ∧ GE v1 v2 e f
+  | .has_type P (.Env ta v1) v t, .has_type P' (.Env tb v2) w u =>
+    P = P' ∧ EV v w ∧ GT ta tb v1 v2 t u
+  | .holds P (.Env ta v1) e, .holds P' (.Env tb v2) f => P = P' ∧ GE ta tb v1 v2 e f
   | .invariant_holds P f args tenv v, .invariant_holds P' f' args' tenv' w =>
-    P = P' ∧ f = f' ∧ args = args' ∧ tenv = tenv' ∧ EV v w
-  | .function_has_type P (.Env tys v1) f from_ to, .function_has_type P' (.Env tys' v2) g from' to' =>
-    P = P' ∧ tys = tys' ∧ EV f g ∧ GTs v1 v2 from_ from' ∧ GT v1 v2 to to'
-  | .pi_has_type P (.Env tys v1) f ps to, .pi_has_type P' (.Env tys' v2) g qs to' =>
-    P = P' ∧ tys = tys' ∧ EV f g ∧ GPT v1 v2 ps qs to to'
-  | .function_terminates P (.Env tys v1) f from_, .function_terminates P' (.Env tys' v2) g from' =>
-    P = P' ∧ tys = tys' ∧ EV f g ∧ GTs v1 v2 from_ from'
-  | .pi_terminates P (.Env tys v1) f ps, .pi_terminates P' (.Env tys' v2) g qs =>
-    P = P' ∧ tys = tys' ∧ EV f g ∧ GPs v1 v2 ps qs
-  | .sigma_has_type P (.Env tys v1) vs ps to, .sigma_has_type P' (.Env tys' v2) ws qs to' =>
-    P = P' ∧ tys = tys' ∧ EVs vs ws ∧ GST v1 v2 ps qs to to'
-  | .have_types P (.Env tys v1) vs ts, .have_types P' (.Env tys' v2) ws us =>
-    P = P' ∧ tys = tys' ∧ EVs vs ws ∧ GTs v1 v2 ts us
-  | .params_have_types P (.Env tys v1) vs ps, .params_have_types P' (.Env tys' v2) ws qs =>
-    P = P' ∧ tys = tys' ∧ EVs vs ws ∧ GPs v1 v2 ps qs
-  | .all_have_type P (.Env tys v1) vs t, .all_have_type P' (.Env tys' v2) ws u =>
-    P = P' ∧ tys = tys' ∧ EVs vs ws ∧ GT v1 v2 t u
-  | .bag_has_type P (.Env tys v1) xs t, .bag_has_type P' (.Env tys' v2) ys u =>
-    P = P' ∧ tys = tys' ∧ EB xs ys ∧ GT v1 v2 t u
-  | .map_has_type P (.Env tys v1) xs t u, .map_has_type P' (.Env tys' v2) ys t' u' =>
-    P = P' ∧ tys = tys' ∧ EM xs ys ∧ GT v1 v2 t t' ∧ GT v1 v2 u u'
-  | .prop_holds P (.Env tys v1) e, .prop_holds P' (.Env tys' v2) f =>
-    P = P' ∧ tys = tys' ∧ GE v1 v2 e f
-  | .prop_fails P (.Env tys v1) e, .prop_fails P' (.Env tys' v2) f =>
-    P = P' ∧ tys = tys' ∧ GE v1 v2 e f
-  | .fails P (.Env tys v1) e, .fails P' (.Env tys' v2) f => P = P' ∧ tys = tys' ∧ GE v1 v2 e f
+    P = P' ∧ f = f' ∧ (∃ ps, pair_types tenv tenv' [] args args' = some ps) ∧ EV v w
+  | .function_has_type P (.Env ta v1) f from_ to, .function_has_type P' (.Env tb v2) g from' to' =>
+    P = P' ∧ EV f g ∧ GTs ta tb v1 v2 from_ from' ∧ GT ta tb v1 v2 to to'
+  | .pi_has_type P (.Env ta v1) f ps to, .pi_has_type P' (.Env tb v2) g qs to' =>
+    P = P' ∧ EV f g ∧ GPT ta tb v1 v2 ps qs to to'
+  | .function_terminates P (.Env ta v1) f from_, .function_terminates P' (.Env tb v2) g from' =>
+    P = P' ∧ EV f g ∧ GTs ta tb v1 v2 from_ from'
+  | .pi_terminates P (.Env ta v1) f ps, .pi_terminates P' (.Env tb v2) g qs =>
+    P = P' ∧ EV f g ∧ GPs ta tb v1 v2 ps qs
+  | .sigma_has_type P (.Env ta v1) vs ps to, .sigma_has_type P' (.Env tb v2) ws qs to' =>
+    P = P' ∧ EVs vs ws ∧ GST ta tb v1 v2 ps qs to to'
+  | .have_types P (.Env ta v1) vs ts, .have_types P' (.Env tb v2) ws us =>
+    P = P' ∧ EVs vs ws ∧ GTs ta tb v1 v2 ts us
+  | .params_have_types P (.Env ta v1) vs ps, .params_have_types P' (.Env tb v2) ws qs =>
+    P = P' ∧ EVs vs ws ∧ GPs ta tb v1 v2 ps qs
+  | .all_have_type P (.Env ta v1) vs t, .all_have_type P' (.Env tb v2) ws u =>
+    P = P' ∧ EVs vs ws ∧ GT ta tb v1 v2 t u
+  | .bag_has_type P (.Env ta v1) xs t, .bag_has_type P' (.Env tb v2) ys u =>
+    P = P' ∧ EB xs ys ∧ GT ta tb v1 v2 t u
+  | .map_has_type P (.Env ta v1) xs t u, .map_has_type P' (.Env tb v2) ys t' u' =>
+    P = P' ∧ EM xs ys ∧ GT ta tb v1 v2 t t' ∧ GT ta tb v1 v2 u u'
+  | .prop_holds P (.Env ta v1) e, .prop_holds P' (.Env tb v2) f =>
+    P = P' ∧ GE ta tb v1 v2 e f
+  | .prop_fails P (.Env ta v1) e, .prop_fails P' (.Env tb v2) f =>
+    P = P' ∧ GE ta tb v1 v2 e f
+  | .fails P (.Env ta v1) e, .fails P' (.Env tb v2) f => P = P' ∧ GE ta tb v1 v2 e f
   | .ext_equal P a b, .ext_equal P' a' b' => P = P' ∧ EV a a' ∧ EV b b'
   | .assumption_holds P env p, .assumption_holds P' env' q =>
     P = P' ∧ Chain (.PropV p env) (.PropV q env')
   | .assumption_fails P env p, .assumption_fails P' env' q =>
     P = P' ∧ Chain (.PropV p env) (.PropV q env')
-  | .has_shape P (.Env tys _) v t, .has_shape P' (.Env tys' _) w u =>
-    P = P' ∧ tys = tys' ∧ EV v w ∧ t = u
-  | .function_has_shape P (.Env tys _) f ts t, .function_has_shape P' (.Env tys' _) g us u =>
-    P = P' ∧ tys = tys' ∧ EV f g ∧ ts = us ∧ t = u
-  | .have_shapes P (.Env tys _) vs ts, .have_shapes P' (.Env tys' _) ws us =>
-    P = P' ∧ tys = tys' ∧ EVs vs ws ∧ ts = us
-  | .all_have_shape P (.Env tys _) vs t, .all_have_shape P' (.Env tys' _) ws u =>
-    P = P' ∧ tys = tys' ∧ EVs vs ws ∧ t = u
-  | .bag_has_shape P (.Env tys _) xs t, .bag_has_shape P' (.Env tys' _) ys u =>
-    P = P' ∧ tys = tys' ∧ EB xs ys ∧ t = u
-  | .map_has_shape P (.Env tys _) xs t u, .map_has_shape P' (.Env tys' _) ys t' u' =>
-    P = P' ∧ tys = tys' ∧ EM xs ys ∧ t = t' ∧ u = u'
+  | .has_shape P (.Env ta _) v t, .has_shape P' (.Env tb _) w u =>
+    P = P' ∧ EV v w ∧ ST ta tb t u
+  | .function_has_shape P (.Env ta _) f ts t, .function_has_shape P' (.Env tb _) g us u =>
+    P = P' ∧ EV f g ∧ STs ta tb ts us ∧ ST ta tb t u
+  | .have_shapes P (.Env ta _) vs ts, .have_shapes P' (.Env tb _) ws us =>
+    P = P' ∧ EVs vs ws ∧ STs ta tb ts us
+  | .all_have_shape P (.Env ta _) vs t, .all_have_shape P' (.Env tb _) ws u =>
+    P = P' ∧ EVs vs ws ∧ ST ta tb t u
+  | .bag_has_shape P (.Env ta _) xs t, .bag_has_shape P' (.Env tb _) ys u =>
+    P = P' ∧ EB xs ys ∧ ST ta tb t u
+  | .map_has_shape P (.Env ta _) xs t u, .map_has_shape P' (.Env tb _) ys t' u' =>
+    P = P' ∧ EM xs ys ∧ ST ta tb t t' ∧ ST ta tb u u'
   | _, _ => False
 
 /-! ## Simulation -/

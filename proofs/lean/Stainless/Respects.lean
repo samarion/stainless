@@ -66,7 +66,7 @@ theorem sim_all (hO : O.Sound) (hV : RespectsValues O) (q q' : Question) (h : QE
   case holds => exact ⟨_, sim_holds hV h⟩
   case invariant_holds => exact ⟨_, sim_invariant hV h⟩
   case function_has_type => exact ⟨_, sim_function_has_type hV h⟩
-  case pi_has_type => exact ⟨_, sim_pi_has_type hV h⟩
+  case pi_has_type => exact ⟨_, sim_pi_has_type hO hV h⟩
   case function_terminates => exact ⟨_, sim_function_terminates hV h⟩
   case pi_terminates => exact ⟨_, sim_pi_terminates hV h⟩
   case sigma_has_type => exact ⟨_, sim_sigma h⟩

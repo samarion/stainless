@@ -157,7 +157,7 @@ refers to.
       (OutOfFuel)
       (match P
         ((Program _ _ _ is _ _)
-          (let! ((i (lookup-interpretation is res (resolve-all (env-types env) tps))))
+          (let! ((i (lookup-interpretation is res (erase-all (resolve-all (env-types env) tps)))))
             (match i
               ((Interpretation _ _ params body)
                 (let! ((bs (bind-all params vs))
@@ -818,9 +818,11 @@ Two arrays are equivalent when their elements are.
       (match q
         ((UnapplyPattern c recs2 id2 tps2 ie2 iet2 get2 gett2 subs2)
           (join-pairs
-            (pairs-if (and (same-binder b c) (and (= id1 id2) (and (= tps1 tps2) (and (= ie1 ie2)
-              (and (= iet1 iet2) (and (= get1 get2) (= gett1 gett2))))))))
-            (join-pairs (pair-exprs tys1 tys2 rho recs1 recs2) (pair-patterns tys1 tys2 rho subs1 subs2))))
+            (pairs-if (and (same-binder b c) (and (= id1 id2) (and (= ie1 ie2) (= get1 get2)))))
+            (join-pairs (pair-types tys1 tys2 rho tps1 tps2)
+              (join-pairs (pair-types tys1 tys2 rho iet1 iet2)
+                (join-pairs (pair-types tys1 tys2 rho gett1 gett2)
+                  (join-pairs (pair-exprs tys1 tys2 rho recs1 recs2) (pair-patterns tys1 tys2 rho subs1 subs2)))))))
         (_ (None))))))
 
 (define (pair-patterns (tys1 (List TypeBinding)) (tys2 (List TypeBinding)) (rho (List IdPair)) (ps (List Pattern)) (qs (List Pattern))) (Option (List IdPair))

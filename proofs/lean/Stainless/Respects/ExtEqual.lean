@@ -95,21 +95,21 @@ theorem sim_ext_equal (hO : O.Sound) (hV : RespectsValues O) {P : Program} {a b 
   case ClosureV ps body cenv =>
     obtain ⟨ctys, vars⟩ := cenv
     rw [EV, eqv_iff] at ha; simp only [Inv] at ha
-    obtain ⟨qs, body', vars2, pairs, rfl, hj, hc⟩ := ha
+    obtain ⟨qs, body', ctysa', vars2, pairs, rfl, hj, hc⟩ := ha
     cases b
     case ClosureV ps2 body2 cenv2 =>
       obtain ⟨ctys2, varsb⟩ := cenv2
       rw [EV, eqv_iff] at hb; simp only [Inv] at hb
-      obtain ⟨qs2, body2', varsb2, pairs2, rfl, hj2, hc2⟩ := hb
+      obtain ⟨qs2, body2', ctysb', varsb2, pairs2, rfl, hj2, hc2⟩ := hb
       obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
       cases eq <;> simp only [Oracle.rhsWith]
       · exact Imp.refl _ _
       · obtain ⟨xs, ys, hxs, -, -⟩ := join_some hj
         refine Imp.all (fun vs => ⟨vs, ?_⟩) (fun vs => ⟨vs, ?_⟩) <;>
-          refine Imp.or (Imp.not (Hn H rfl ⟨rfl, rfl, values_refl' vs, [], by
+          refine Imp.or (Imp.not (Hn H rfl ⟨rfl, values_refl' vs, [], by
             simp only [env_types]
-            rw [resolve_param_types hO, resolve_param_types hO, resolve_params_eq hO _ hxs]
-            exact G.refl_nil (refl_types _ [] Diag.nil fun t _ rho hd => refl_type hd t)⟩))
+            rw [resolve_param_types hO, resolve_param_types hO, resolve_params_eq hV hO hxs]
+            exact G.refl_nil (refl_types _ [] Diag.nil fun t _ rho hd => refl_type (TEq.self []) hd t)⟩))
             (Imp.or ?_ ?_)
         all_goals first
           | (refine Imp.dec ?_ ?_
