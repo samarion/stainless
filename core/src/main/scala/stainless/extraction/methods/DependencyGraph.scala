@@ -13,8 +13,8 @@ trait CallGraph extends ast.CallGraph {
   protected val trees: methods.Trees
   import trees._
 
-  protected class MethodsFunctionCollector extends ConcreteStainlessFunctionCollector with OOSelfTreeTraverser {
-
+  /** Registers the methods invoked, as calls. */
+  protected trait MethodCallCollector extends OOSelfTreeTraverser with StainlessFunctionCollector {
     override def traverse(e: Expr): Unit = e match {
       case MethodInvocation(_, id, _, _) =>
         register(id)
@@ -24,6 +24,8 @@ trait CallGraph extends ast.CallGraph {
     }
   }
 
+  protected class MethodsFunctionCollector extends ConcreteStainlessFunctionCollector with MethodCallCollector
+
   override protected def getFunctionCollector = new MethodsFunctionCollector
 }
 
@@ -31,7 +33,8 @@ trait DependencyGraph extends oo.DependencyGraph with CallGraph {
   import trees._
   import symbols.given
 
-  protected class MethodsClassCollector extends ClassCollector(trees) with OOSelfTreeTraverser {
+  /** Registers the class a method belongs to, and the classes of `this` and `super`. */
+  protected trait MethodClassCollector extends OOSelfTreeTraverser with Collector {
     override def traverse(flag: Flag): Unit = flag match {
       case IsMethodOf(id) =>
         register(id)
@@ -52,7 +55,14 @@ trait DependencyGraph extends oo.DependencyGraph with CallGraph {
     }
   }
 
+  protected class MethodsClassCollector extends ClassCollector(trees) with MethodClassCollector
+
   override protected def getClassCollector: ClassCollector = new MethodsClassCollector
+
+  protected class MethodsDependencyCollector extends ClassCollector(trees) with MethodClassCollector
+    with StainlessDependencyCollector with MethodCallCollector
+
+  override protected def getDependencyCollector: Option[Collector] = Some(new MethodsDependencyCollector)
 
   // Add an edge between a node `n` and an override `oid` of a function `fd` if
   // `n` has transitive edges to `fd` and transitive edges to `cid`, the class of `oid`
@@ -116,6 +126,14 @@ trait DependencyGraph extends oo.DependencyGraph with CallGraph {
 
       for (fid <- cd.methods if symbols.getFunction(fid).isAccessor) {
         g += SimpleEdge(cd.id, fid)
+      }
+
+      // A class depends on the `equals` that it overrides: `==` on its values calls it (see [[UserEquality]])
+      if (cd.flags contains OverridesEquals) {
+        for (fid <- cd.methods; fd = symbols.getFunction(fid)
+             if fd.id.name == "equals" && fd.tparams.isEmpty && fd.params.map(_.getType) == Seq(AnyType())) {
+          g += SimpleEdge(cd.id, fid)
+        }
       }
     }
 
