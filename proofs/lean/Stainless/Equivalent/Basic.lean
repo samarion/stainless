@@ -1702,6 +1702,8 @@ def Inv : Value → Value → Prop
   | .PropV t (.Env tys vars), w => ∃ u tys2 vars2 pairs, w = .PropV u (.Env tys2 vars2) ∧
       pair_expr tys tys2 [] t u = some pairs ∧ equiv_captures pairs vars vars2 = true
   | .SetV t xs, w => ∃ u ys, w = .SetV u ys ∧ erase t = erase u ∧ equiv_values xs ys = true
+  | .SetOpV t op l r, w => ∃ u l2 r2, w = .SetOpV u op l2 r2 ∧ erase t = erase u ∧
+      equiv_value l l2 = true ∧ equiv_value r r2 = true
   | .BagV t xs, w => ∃ u ys, w = .BagV u ys ∧ erase t = erase u ∧ equiv_bag xs ys = true
   | .MapV k t xs d, w => ∃ k2 t2 ys e, w = .MapV k2 t2 ys e ∧ erase k = erase k2 ∧
       erase t = erase t2 ∧ equiv_map xs ys = true ∧ equiv_value d e = true
@@ -1746,7 +1748,7 @@ theorem eqv_iff (v w : Value) : equiv_value v w = true ↔ Inv v w := by
     | (simp only [decide_eq_true_eq]; exact eq_comm)
     | (cases w <;>
         simp only [Bool.and_eq_true, decide_eq_true_eq, Value.TupleV.injEq, Value.SetV.injEq,
-          Value.BagV.injEq, Value.MapV.injEq, Value.ADTV.injEq, Value.ArrayV.injEq, reduceCtorEq, false_and,
+          Value.SetOpV.injEq, Value.BagV.injEq, Value.MapV.injEq, Value.ADTV.injEq, Value.ArrayV.injEq, reduceCtorEq, false_and,
           exists_false, Bool.false_eq_true] <;> (try grind))
 
 /-- Equivalent values contain closures alike. -/
@@ -1776,6 +1778,7 @@ theorem has_closure_eqv_k : ∀ s : Nat,
         obtain ⟨_, _, _, _, rfl, -⟩ := hi
         rfl
       case SetV => obtain ⟨_, _, rfl, -⟩ := hi; rfl
+      case SetOpV => obtain ⟨_, _, _, rfl, -⟩ := hi; rfl
       case BagV => obtain ⟨_, _, rfl, -⟩ := hi; rfl
       case MapV => obtain ⟨_, _, _, _, rfl, -⟩ := hi; rfl
       case ArrayV => obtain ⟨_, rfl, -⟩ := hi; rfl
@@ -1885,6 +1888,10 @@ theorem eqv_refl_k : ∀ (s : Nat) (v : Value), sizeOf v < s → equiv_value v v
       simp at hs; unfold equiv_value
       simp only [decide_true, Bool.true_and]
       exact values_refl _ fun v hv => ih v (by have := List.sizeOf_lt_of_mem hv; omega)
+    case SetOpV t op l r =>
+      simp at hs; unfold equiv_value
+      simp only [decide_true, Bool.true_and, and_self, Bool.and_eq_true]
+      exact ⟨ih l (by omega), ih r (by omega)⟩
     case ADTV c tps vs =>
       simp at hs; unfold equiv_value
       simp only [decide_true, Bool.true_and]
@@ -2126,8 +2133,8 @@ theorem ev_closure {ps qs : List Param} {b c : Expr}
 
 /-- Values that hold no other values. -/
 def scalar : Value → Bool
-  | .TupleV _ | .ClosureV _ _ _ | .PropV _ _ | .SetV _ _ | .BagV _ _ | .MapV _ _ _ _ | .ADTV _ _ _
-  | .ArrayV _ => false
+  | .TupleV _ | .ClosureV _ _ _ | .PropV _ _ | .SetV _ _ | .SetOpV _ _ _ _ | .BagV _ _
+  | .MapV _ _ _ _ | .ADTV _ _ _ | .ArrayV _ => false
   | _ => true
 
 /-- Equivalent values are the same scalar, or have the same shape and equivalent parts. -/
@@ -2147,7 +2154,9 @@ theorem eqv_elim {motive : Value → Value → Prop} (v w : Value) (h : EV v w)
     (array : ∀ vs ws, EVs vs ws → motive (.ArrayV vs) (.ArrayV ws))
     (prop : ∀ t ta vars u tb vars2 pairs, pair_expr ta tb [] t u = some pairs →
       equiv_captures pairs vars vars2 = true →
-      motive (.PropV t (.Env ta vars)) (.PropV u (.Env tb vars2))) : motive v w := by
+      motive (.PropV t (.Env ta vars)) (.PropV u (.Env tb vars2)))
+    (setop : ∀ t u op l l2 r r2, erase t = erase u → EV l l2 → EV r r2 →
+      motive (.SetOpV t op l r) (.SetOpV u op l2 r2)) : motive v w := by
   rw [EV, eqv_iff] at h
   cases v
   case PropV t env =>
@@ -2165,11 +2174,90 @@ theorem eqv_elim {motive : Value → Value → Prop} (v w : Value) (h : EV v w)
     obtain ⟨k2, t2, ys, e, rfl, hk, ht, h1, h2⟩ := h; exact map _ _ _ _ _ _ _ _ hk ht h1 h2
   case ADTV c tps vs => obtain ⟨ws, rfl, h⟩ := h; exact adt _ _ _ _ h
   case ArrayV vs => obtain ⟨ws, rfl, h⟩ := h; exact array _ _ h
+  case SetOpV t op l r =>
+    obtain ⟨u, l2, r2, rfl, hb, h1, h2⟩ := h; exact setop _ _ _ _ _ _ _ hb h1 h2
   all_goals (simp only [Inv] at h; subst h; exact scalar _ rfl)
 
 theorem eqv_scalar_or {v w : Value} (h : EV v w) :
     v = w ∨ (scalar v = false ∧ scalar w = false) := by
   apply eqv_elim _ _ h <;> intros <;> simp [scalar]
+
+theorem ev_setop {t u : Ty} {op : BagOp} {l l2 r r2 : Value} (hb : erase t = erase u)
+    (hl : EV l l2) (hr : EV r r2) : EV (.SetOpV t op l r) (.SetOpV u op l2 r2) :=
+  (eqv_iff _ _).2 ⟨_, _, _, rfl, hb, hl, hr⟩
+
+theorem set_op_ev {s s' : Value} (h : EV s s') : set_op s = set_op s' := by
+  apply eqv_elim _ _ h <;> intros <;> rfl
+
+theorem set_base_ev {s s' : Value} (h : EV s s') : erase (set_base s) = erase (set_base s') := by
+  apply eqv_elim _ _ h <;> intros <;> first | rfl | (simp only [set_base]; assumption)
+
+theorem any_has_closure_ev {xs ys : List Value} (h : EVs xs ys) :
+    any_has_closure xs = any_has_closure ys :=
+  (has_closure_eqv_k _).2 xs ys (Nat.lt_succ_self _) h
+
+/-- Whether a value is a closure itself. -/
+def isClo : Value → Bool
+  | .ClosureV _ _ _ => true
+  | _ => false
+
+theorem any_closure_cons (x : Value) (xs : List Value) :
+    any_closure (x :: xs) = (isClo x || any_closure xs) := by
+  cases x <;> simp [any_closure, isClo]
+
+theorem any_closure_nil : any_closure [] = false := by simp [any_closure]
+
+theorem any_closure_of_has : ∀ {xs : List Value}, any_has_closure xs = false →
+    any_closure xs = false
+  | [], _ => any_closure_nil
+  | x :: xs, h => by
+    simp only [any_has_closure, Bool.or_eq_false_iff] at h
+    have hx : isClo x = false := by cases x <;> simp_all [has_closure, isClo]
+    rw [any_closure_cons, hx, any_closure_of_has h.2, Bool.or_self]
+
+theorem isClo_ev {v w : Value} (h : EV v w) : isClo v = isClo w := by
+  apply eqv_elim _ _ h <;> intros <;> first | rfl | (subst_vars; rfl)
+
+theorem any_closure_ev : ∀ {xs ys : List Value}, EVs xs ys → any_closure xs = any_closure ys
+  | [], [], _ => rfl
+  | x :: xs, y :: ys, h => by
+    have h' : EV x y ∧ EVs xs ys := by
+      have h2 : equiv_values (x :: xs) (y :: ys) = true := h
+      rw [values_cons, Bool.and_eq_true] at h2; exact h2
+    rw [any_closure_cons, any_closure_cons, isClo_ev h'.1, any_closure_ev h'.2]
+  | [], y :: ys, h => by
+    have h2 : equiv_values [] (y :: ys) = true := h
+    simp at h2
+  | x :: xs, [], h => by
+    have h2 : equiv_values (x :: xs) [] = true := h
+    simp at h2
+
+theorem evs_single {v w : Value} (h : EV v w) : EVs [v] [w] := by
+  show equiv_values _ _ = true
+  rw [values_cons]; simp only [values_nil, Bool.and_true]; exact h
+
+theorem evs_pair {a b c d : Value} (h1 : EV a b) (h2 : EV c d) : EVs [a, c] [b, d] := by
+  show equiv_values _ _ = true
+  rw [values_cons]; simp only [Bool.and_eq_true]; exact ⟨h1, evs_single h2⟩
+
+theorem set_has_closure_ev {s s' : Value} (h : EV s s') :
+    set_has_closure s = set_has_closure s' := by
+  have h' := (eqv_iff _ _).1 h
+  cases s with
+  | SetOpV t op l r =>
+    obtain ⟨u, l2, r2, rfl, -, hl, hr⟩ := h'
+    simp only [set_has_closure, set_has_closure_ev hl, set_has_closure_ev hr]
+  | SetV t xs =>
+    obtain ⟨u, ys, rfl, -, hxs⟩ := h'
+    simp only [set_has_closure]; exact any_closure_ev hxs
+  | TupleV _ => obtain ⟨_, rfl, _⟩ := h'; rfl
+  | ADTV _ _ _ => obtain ⟨_, rfl, _⟩ := h'; rfl
+  | ArrayV _ => obtain ⟨_, rfl, _⟩ := h'; rfl
+  | BagV _ _ => obtain ⟨_, _, rfl, _⟩ := h'; rfl
+  | MapV _ _ _ _ => obtain ⟨_, _, _, _, rfl, _⟩ := h'; rfl
+  | ClosureV _ _ env => cases env; obtain ⟨_, _, _, _, _, rfl, _⟩ := h'; rfl
+  | PropV _ env => cases env; obtain ⟨_, _, _, _, rfl, _⟩ := h'; rfl
+  | _ => simp only [Inv] at h'; subst h'; rfl
 
 /-- A function that is stuck on the values that hold other values has related results on
 equivalent values. -/
@@ -2295,6 +2383,7 @@ theorem set_with_ev {s s' : Value} {xs ys : List Value} (h : EV s s') (hx : EVs 
   case map => intro _ _ _ _ _ _ _ _ hk ht h hd; exact ev_map' hk ht h hd
   case adt => intros; exact ev_adt ‹_›
   case array => intros; exact ev_array ‹_›
+  case setop => intro _ _ _ _ _ _ _ hb hl hr; exact ev_setop hb hl hr
 
 theorem bag_entries_eb {s s' : Value} (h : EV s s') : EB (bag_entries s) (bag_entries s') := by
   apply eqv_elim _ _ h <;> intros <;> first
@@ -2313,6 +2402,7 @@ theorem bag_with_ev {s s' : Value} {xs ys : List BagEntry} (h : EV s s') (hx : E
   case map => intro _ _ _ _ _ _ _ _ hk ht h hd; exact ev_map' hk ht h hd
   case adt => intros; exact ev_adt ‹_›
   case array => intros; exact ev_array ‹_›
+  case setop => intro _ _ _ _ _ _ _ hb hl hr; exact ev_setop hb hl hr
 
 section
 variable {O : Oracle} {P : Program} {fuel : Int} (hR : O.Respects)
@@ -2789,6 +2879,7 @@ theorem eqv_set {E E' : Env} {a a' : Expr} (h : RR EV (eval O P gd n E a) (eval 
   apply eqv_elim _ _ hw <;> intros <;> first
     | exact RR.refl_ev _
     | exact ev_set' ‹_› ‹_›
+    | exact ev_setop ‹_› ‹_› ‹_›
 
 theorem eqv_bag {E E' : Env} {a a' : Expr} (h : RR EV (eval O P gd n E a) (eval O P gd n E' a')) :
     RR EV (eval_bag O P gd n E a) (eval_bag O P gd n E' a') := by

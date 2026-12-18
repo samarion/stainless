@@ -149,6 +149,13 @@ theorem sim_has_type_shape (hO : O.Sound) (hV : RespectsValues O) {P : Program}
       refine Imp.and (Imp.of_eq (decide_iff ?_)) (Imp.and (Hpos H ⟨rfl, hxs, rho, hg⟩)
         (imp_distinct hV hxs))
       simp only [env_types]; rw [resolve_type_eq hV hzs, htu]
+    case setop =>
+      intro _ _ _ l l2 r r2 htu hl hr; simp only [Oracle.rhsWith]
+      obtain ⟨zs, hzs, -⟩ := id hg
+      refine Imp.and (Imp.of_eq (decide_iff ?_)) (Imp.and
+        (Imp.of_eq (by rw [set_has_closure_ev hl, set_has_closure_ev hr]))
+        (Hpos H ⟨rfl, evs_pair hl hr, rho, by unfold pair_type; simpa [bound, pair_shape] using hg⟩))
+      simp only [env_types]; rw [resolve_type_eq hV hzs, htu]
     all_goals other_shapes
   case BagType a =>
     unfold pair_shape at hg; split at hg <;> try exact (G.not_none hg).elim

@@ -211,6 +211,11 @@ end
 inductive TypeBinding : Type where
   | TypeBinding (id : Id) (tpe : Ty) (env : List TypeBinding) : TypeBinding
 
+inductive BagOp : Type where
+  | IntersectionOp : BagOp
+  | UnionOp : BagOp
+  | DifferenceOp : BagOp
+
 mutual
 inductive Value : Type where
   | IntV (value : Int) : Value
@@ -225,6 +230,7 @@ inductive Value : Type where
   | TupleV (elems : List Value) : Value
   | ClosureV (params : List Param) (body : Expr) (env : Env) : Value
   | SetV (base : Ty) (elems : List Value) : Value
+  | SetOpV (base : Ty) (op : BagOp) (lhs : Value) (rhs : Value) : Value
   | BagV (base : Ty) (entries : List BagEntry) : Value
   | MapV (keys : Ty) (values : Ty) (entries : List MapEntry) (default : Value) : Value
   | ADTV (ctor : Id) (tps : List Ty) (args : List Value) : Value
@@ -245,7 +251,7 @@ inductive Env : Type where
 end
 
 inductive FunDef : Type where
-  | FunDef (id : Id) (tparams : List Id) (params : List Id) (ptypes : List Ty) (result : Ty) (body : Expr) : FunDef
+  | FunDef (id : Id) (tparams : List Id) (params : List Id) (body : Expr) : FunDef
 
 inductive Constructor : Type where
   | Constructor (id : Id) (sort : Id) (fields : List Param) : Constructor
@@ -299,14 +305,6 @@ inductive FPClass : Type where
   | PositiveClass : FPClass
   | NormalClass : FPClass
   | SubnormalClass : FPClass
-
-inductive BagOp : Type where
-  | IntersectionOp : BagOp
-  | UnionOp : BagOp
-  | DifferenceOp : BagOp
-
-inductive Instance : Type where
-  | Instance (id : Id) (tps : List Ty) (params : List Ty) (result : Ty) : Instance
 
 inductive IdPair : Type where
   | IdPair (fst : Id) (snd : Id) : IdPair
@@ -395,7 +393,7 @@ structure Oracle : Type where
   prop_fails : Program → Env → Expr → Bool
   fails : Program → Env → Expr → Bool
   ext_equal : Program → Value → Value → Bool
-  admits : Program → Ty → Value → Bool
+  admits : Program → Value → Bool
 
 def lookup_var (vars : List Binding) (x : Id) : Result Value :=
   (match vars with
@@ -477,7 +475,7 @@ def lookup_fun (fs : List FunDef) (f : Id) : Result FunDef :=
     Result.Stuck
   | (List.cons fd rest) =>
     (match fd with
-    | (FunDef.FunDef g _ _ _ _ _) =>
+    | (FunDef.FunDef g _ _ _) =>
       (if _h : f = g then
         (Result.Ok fd)
       else
@@ -2094,6 +2092,22 @@ def set_insert_all (O : Oracle) (P : Program) (fuel : Int) (xs : List Value) (vs
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel))
 
+def set_op (v : Value) : Bool :=
+  (match v with
+  | (Value.SetOpV _ _ _ _) =>
+    true
+  | _ =>
+    false)
+
+def set_base (v : Value) : Ty :=
+  (match v with
+  | (Value.SetV base _) =>
+    base
+  | (Value.SetOpV base _ _ _) =>
+    base
+  | _ =>
+    Ty.UnitType)
+
 def set_elems (v : Value) : List Value :=
   (match v with
   | (Value.SetV _ xs) =>
@@ -2107,6 +2121,17 @@ def set_with (v : Value) (xs : List Value) : Value :=
     (Value.SetV base xs)
   | _ =>
     v)
+
+def any_closure (xs : List Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    false
+  | (List.cons x rest) =>
+    (match x with
+    | (Value.ClosureV _ _ _) =>
+      true
+    | _ =>
+      (any_closure rest)))
 
 def set_filter (O : Oracle) (P : Program) (fuel : Int) (xs : List Value) (ys : List Value) (keep : Bool) : Result (List Value) :=
   (match xs with
@@ -2411,7 +2436,7 @@ def call (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (f : Id) (tps 
       (match (lookup_fun fs f) with
       | Result.Ok fd =>
         (match fd with
-        | (FunDef.FunDef _ tparams params _ _ body) =>
+        | (FunDef.FunDef _ tparams params body) =>
           (match (bind_all params vs) with
           | Result.Ok bs =>
             (eval O P guarded (fuel - (1 : Int)) (Env.Env (bind_types tparams tps tenv) bs) body)
@@ -3206,11 +3231,14 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Ok s =>
       (match (eval O P guarded fuel env elem) with
       | Result.Ok v =>
-        (match (set_insert O P fuel (set_elems s) v) with
-        | Result.Ok ys =>
-          (Result.Ok (set_with s ys))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
+        (if _h : (set_op s) = true then
+          (Result.Ok (Value.SetOpV (set_base s) BagOp.UnionOp s (Value.SetV (set_base s) (List.cons v List.nil))))
+        else
+          (match (set_insert O P fuel (set_elems s) v) with
+          | Result.Ok ys =>
+            (Result.Ok (set_with s ys))
+          | Result.Stuck => Result.Stuck
+          | Result.OutOfFuel => Result.OutOfFuel))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -3220,11 +3248,14 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Ok v =>
       (match (eval_set O P guarded fuel env set) with
       | Result.Ok s =>
-        (match (O.set_contains P fuel (set_elems s) v) with
-        | Result.Ok in_ =>
-          (Result.Ok (Value.BoolV in_))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
+        (if _h : (set_op s) = true then
+          Result.Stuck
+        else
+          (match (O.set_contains P fuel (set_elems s) v) with
+          | Result.Ok in_ =>
+            (Result.Ok (Value.BoolV in_))
+          | Result.Stuck => Result.Stuck
+          | Result.OutOfFuel => Result.OutOfFuel))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -3234,11 +3265,14 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Ok s =>
       (match (eval_set O P guarded fuel env rhs) with
       | Result.Ok u =>
-        (match (O.subset P fuel (set_elems s) (set_elems u)) with
-        | Result.Ok sub =>
-          (Result.Ok (Value.BoolV sub))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
+        (if _h : ((set_op s) = true) ∨ ((set_op u) = true) then
+          Result.Stuck
+        else
+          (match (O.subset P fuel (set_elems s) (set_elems u)) with
+          | Result.Ok sub =>
+            (Result.Ok (Value.BoolV sub))
+          | Result.Stuck => Result.Stuck
+          | Result.OutOfFuel => Result.OutOfFuel))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -3248,11 +3282,14 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Ok s =>
       (match (eval_set O P guarded fuel env rhs) with
       | Result.Ok u =>
-        (match (set_filter O P fuel (set_elems s) (set_elems u) true) with
-        | Result.Ok zs =>
-          (Result.Ok (set_with s zs))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
+        (if _h : (((set_op s) = true) ∨ ((set_op u) = true)) ∨ (((any_closure (set_elems s)) = true) ∨ ((any_closure (set_elems u)) = true)) then
+          (Result.Ok (Value.SetOpV (set_base s) BagOp.IntersectionOp s u))
+        else
+          (match (set_filter O P fuel (set_elems s) (set_elems u) true) with
+          | Result.Ok zs =>
+            (Result.Ok (set_with s zs))
+          | Result.Stuck => Result.Stuck
+          | Result.OutOfFuel => Result.OutOfFuel))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -3262,11 +3299,14 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Ok s =>
       (match (eval_set O P guarded fuel env rhs) with
       | Result.Ok u =>
-        (match (set_insert_all O P fuel (set_elems s) (set_elems u)) with
-        | Result.Ok zs =>
-          (Result.Ok (set_with s zs))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
+        (if _h : ((set_op s) = true) ∨ ((set_op u) = true) then
+          (Result.Ok (Value.SetOpV (set_base s) BagOp.UnionOp s u))
+        else
+          (match (set_insert_all O P fuel (set_elems s) (set_elems u)) with
+          | Result.Ok zs =>
+            (Result.Ok (set_with s zs))
+          | Result.Stuck => Result.Stuck
+          | Result.OutOfFuel => Result.OutOfFuel))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -3276,11 +3316,14 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Ok s =>
       (match (eval_set O P guarded fuel env rhs) with
       | Result.Ok u =>
-        (match (set_filter O P fuel (set_elems s) (set_elems u) false) with
-        | Result.Ok zs =>
-          (Result.Ok (set_with s zs))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
+        (if _h : (((set_op s) = true) ∨ ((set_op u) = true)) ∨ (((any_closure (set_elems s)) = true) ∨ ((any_closure (set_elems u)) = true)) then
+          (Result.Ok (Value.SetOpV (set_base s) BagOp.DifferenceOp s u))
+        else
+          (match (set_filter O P fuel (set_elems s) (set_elems u) false) with
+          | Result.Ok zs =>
+            (Result.Ok (set_with s zs))
+          | Result.Stuck => Result.Stuck
+          | Result.OutOfFuel => Result.OutOfFuel))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -3855,6 +3898,8 @@ def eval_set (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env
     (match v with
     | (Value.SetV _ _) =>
       (Result.Ok v)
+    | (Value.SetOpV _ _ _ _) =>
+      (Result.Ok v)
     | _ =>
       Result.Stuck)
   | Result.Stuck => Result.Stuck
@@ -4141,6 +4186,76 @@ def sort_equality (P : Program) (c : Id) : Option Id :=
     | _ =>
       Option.none))
 
+def set_has_closure (v : Value) : Bool :=
+  (match v with
+  | (Value.SetV _ xs) =>
+    (any_closure xs)
+  | (Value.SetOpV _ _ l r) =>
+    ((set_has_closure l) || (set_has_closure r))
+  | _ =>
+    false)
+
+mutual
+def ground (t : Ty) : Ty :=
+  match t with
+  | Ty.IntegerType =>
+    t
+  | Ty.BooleanType =>
+    t
+  | Ty.UnitType =>
+    t
+  | Ty.CharType =>
+    t
+  | Ty.RealType =>
+    t
+  | Ty.StringType =>
+    t
+  | (Ty.BVType _ _) =>
+    t
+  | (Ty.FPType _ _) =>
+    t
+  | Ty.RoundingModeType =>
+    t
+  | (Ty.TypeParameter _) =>
+    Ty.IntegerType
+  | (Ty.TupleType ts) =>
+    (Ty.TupleType (ground_all ts))
+  | (Ty.SetType u) =>
+    (Ty.SetType (ground u))
+  | (Ty.BagType u) =>
+    (Ty.BagType (ground u))
+  | (Ty.MapType u w) =>
+    (Ty.MapType (ground u) (ground w))
+  | (Ty.FunctionType ts u) =>
+    (Ty.FunctionType (ground_all ts) (ground u))
+  | (Ty.ADTType s ts) =>
+    (Ty.ADTType s (ground_all ts))
+  | (Ty.RefinementType _ u _) =>
+    (ground u)
+  | Ty.PropType =>
+    t
+  | (Ty.PiType ps u) =>
+    (Ty.FunctionType (ground_params ps) (ground u))
+  | (Ty.SigmaType ps u) =>
+    (Ty.TupleType (append_types (ground_params ps) (List.cons (ground u) List.nil)))
+  | (Ty.ArrayType base) =>
+    (Ty.ArrayType (ground base))
+
+def ground_all (ts : List Ty) : List Ty :=
+  (match ts with
+  | List.nil =>
+    List.nil
+  | (List.cons t rest) =>
+    (List.cons (ground t) (ground_all rest)))
+
+def ground_params (ps : List Param) : List Ty :=
+  (match ps with
+  | List.nil =>
+    List.nil
+  | (List.cons (Param.Param _ t) rest) =>
+    (List.cons (ground t) (ground_params rest)))
+end
+
 def valid_chars (cs : List Int) : Bool :=
   (match cs with
   | List.nil =>
@@ -4244,1374 +4359,6 @@ def map_keys (xs : List MapEntry) : List Value :=
     List.nil
   | (List.cons (MapEntry.MapEntry k _) rest) =>
     (List.cons k (map_keys rest)))
-
-def scalar_type (t : Ty) : Bool :=
-  (match t with
-  | Ty.IntegerType =>
-    true
-  | Ty.BooleanType =>
-    true
-  | Ty.UnitType =>
-    true
-  | Ty.CharType =>
-    true
-  | Ty.RealType =>
-    true
-  | Ty.StringType =>
-    true
-  | (Ty.BVType _ _) =>
-    true
-  | (Ty.FPType _ _) =>
-    true
-  | Ty.RoundingModeType =>
-    true
-  | _ =>
-    false)
-
-def scalar_1 (a : Option Ty) : Option Ty :=
-  (match a with
-  | (Option.some t) =>
-    (if _h : (scalar_type t) = true then
-      (Option.some t)
-    else
-      Option.none)
-  | Option.none =>
-    Option.none)
-
-def scalar_2 (a : Option Ty) (b : Option Ty) : Option Ty :=
-  (match a with
-  | (Option.some t) =>
-    (match b with
-    | (Option.some u) =>
-      (if _h : ((scalar_type t) = true) ∧ (u = t) then
-        (Option.some t)
-      else
-        Option.none)
-    | Option.none =>
-      Option.none)
-  | Option.none =>
-    Option.none)
-
-def is_type (u : Ty) (a : Option Ty) : Bool :=
-  (match a with
-  | (Option.some t) =>
-    (decide (t = u))
-  | Option.none =>
-    false)
-
-def is_some_type (a : Option Ty) : Bool :=
-  (match a with
-  | (Option.some _) =>
-    true
-  | Option.none =>
-    false)
-
-def erase_type (a : Option Ty) : Option Ty :=
-  (match a with
-  | (Option.some t) =>
-    (Option.some (erase t))
-  | Option.none =>
-    Option.none)
-
-def ctx_type (ctx : List Param) (x : Id) : Option Ty :=
-  (match ctx with
-  | List.nil =>
-    Option.none
-  | (List.cons (Param.Param y t) rest) =>
-    (if _h : x = y then
-      (Option.some t)
-    else
-      (ctx_type rest x)))
-
-def zip_params (xs : List Id) (ts : List Ty) : List Param :=
-  (match xs with
-  | List.nil =>
-    List.nil
-  | (List.cons x rest) =>
-    (match ts with
-    | List.nil =>
-      List.nil
-    | (List.cons t more) =>
-      (List.cons (Param.Param x t) (zip_params rest more))))
-
-def append_params (ps : List Param) (qs : List Param) : List Param :=
-  (match ps with
-  | List.nil =>
-    qs
-  | (List.cons p rest) =>
-    (List.cons p (append_params rest qs)))
-
-mutual
-def subst_type (s : List Param) (t : Ty) : Ty :=
-  match t with
-  | Ty.IntegerType =>
-    Ty.IntegerType
-  | Ty.BooleanType =>
-    Ty.BooleanType
-  | Ty.UnitType =>
-    Ty.UnitType
-  | Ty.CharType =>
-    Ty.CharType
-  | Ty.RealType =>
-    Ty.RealType
-  | Ty.StringType =>
-    Ty.StringType
-  | (Ty.BVType sg w) =>
-    (Ty.BVType sg w)
-  | (Ty.FPType ex m) =>
-    (Ty.FPType ex m)
-  | Ty.RoundingModeType =>
-    Ty.RoundingModeType
-  | (Ty.TypeParameter x) =>
-    (match (ctx_type s x) with
-    | (Option.some u) =>
-      u
-    | Option.none =>
-      (Ty.TypeParameter x))
-  | (Ty.TupleType ts) =>
-    (Ty.TupleType (subst_types s ts))
-  | (Ty.SetType u) =>
-    (Ty.SetType (subst_type s u))
-  | (Ty.BagType u) =>
-    (Ty.BagType (subst_type s u))
-  | (Ty.MapType u w) =>
-    (Ty.MapType (subst_type s u) (subst_type s w))
-  | (Ty.FunctionType ts u) =>
-    (Ty.FunctionType (subst_types s ts) (subst_type s u))
-  | (Ty.ADTType srt ts) =>
-    (Ty.ADTType srt (subst_types s ts))
-  | (Ty.RefinementType _ u _) =>
-    (subst_type s u)
-  | Ty.PropType =>
-    Ty.PropType
-  | (Ty.PiType ps u) =>
-    (Ty.FunctionType (subst_params s ps) (subst_type s u))
-  | (Ty.SigmaType ps u) =>
-    (Ty.TupleType (append_types (subst_params s ps) (List.cons (subst_type s u) List.nil)))
-  | (Ty.ArrayType base) =>
-    (Ty.ArrayType (subst_type s base))
-
-def subst_types (s : List Param) (ts : List Ty) : List Ty :=
-  (match ts with
-  | List.nil =>
-    List.nil
-  | (List.cons t rest) =>
-    (List.cons (subst_type s t) (subst_types s rest)))
-
-def subst_params (s : List Param) (ps : List Param) : List Ty :=
-  (match ps with
-  | List.nil =>
-    List.nil
-  | (List.cons (Param.Param _ t) rest) =>
-    (List.cons (subst_type s t) (subst_params s rest)))
-end
-
-def ctor_sort (cs : List Constructor) (c : Id) : Option Id :=
-  (match (lookup_ctor cs c) with
-  | (Result.Ok (Constructor.Constructor _ s _)) =>
-    (Option.some s)
-  | _ =>
-    Option.none)
-
-def field_types (cs : List Constructor) (ss : List ADTSort) (s : Id) (tps : List Ty) (c : Id) : Option (List Ty) :=
-  (match (lookup_ctor cs c) with
-  | (Result.Ok (Constructor.Constructor _ s2 fields)) =>
-    (match (lookup_sort ss s) with
-    | (Result.Ok (ADTSort.Sort _ tparams _ _)) =>
-      (if _h : s2 = s then
-        (Option.some (subst_types (zip_params tparams tps) (param_types fields)))
-      else
-        Option.none)
-    | _ =>
-      Option.none)
-  | _ =>
-    Option.none)
-
-def field_type (sel : Id) (fs : List Param) : Option Ty :=
-  (match fs with
-  | List.nil =>
-    Option.none
-  | (List.cons (Param.Param f t) rest) =>
-    (if _h : f = sel then
-      (Option.some t)
-    else
-      (field_type sel rest)))
-
-def selector_types (cs : List Constructor) (s : Id) (sub : List Param) (sel : Id) : List Ty :=
-  (match cs with
-  | List.nil =>
-    List.nil
-  | (List.cons (Constructor.Constructor _ s2 fs) rest) =>
-    (if _h : s2 = s then
-      (match (field_type sel fs) with
-      | (Option.some t) =>
-        (List.cons (erase (subst_type sub t)) (selector_types rest s sub sel))
-      | Option.none =>
-        (selector_types rest s sub sel))
-    else
-      (selector_types rest s sub sel)))
-
-def all_same_type (t : Ty) (ts : List Ty) : Bool :=
-  (match ts with
-  | List.nil =>
-    true
-  | (List.cons u rest) =>
-    ((decide (u = t)) && (all_same_type t rest)))
-
-def selector_type (cs : List Constructor) (ss : List ADTSort) (s : Id) (tps : List Ty) (sel : Id) : Option Ty :=
-  (match (lookup_sort ss s) with
-  | (Result.Ok (ADTSort.Sort _ tparams _ _)) =>
-    (match (selector_types cs s (zip_params tparams tps) sel) with
-    | (List.cons t rest) =>
-      (if _h : (all_same_type t rest) = true then
-        (Option.some t)
-      else
-        Option.none)
-    | List.nil =>
-      Option.none)
-  | _ =>
-    Option.none)
-
-def sort_has_equality (ss : List ADTSort) (s : Id) : Bool :=
-  (match (lookup_sort ss s) with
-  | (Result.Ok (ADTSort.Sort _ _ _ eq)) =>
-    (match eq with
-    | (Option.some _) =>
-      true
-    | Option.none =>
-      false)
-  | _ =>
-    false)
-
-def ids_fit (xs : List Id) (ts : List Ty) : Bool :=
-  (match xs with
-  | List.nil =>
-    true
-  | (List.cons _ rest) =>
-    (match ts with
-    | List.nil =>
-      false
-    | (List.cons _ more) =>
-      (ids_fit rest more)))
-
-def sort_arity_fits (ss : List ADTSort) (s : Id) (tps : List Ty) : Bool :=
-  (match (lookup_sort ss s) with
-  | (Result.Ok (ADTSort.Sort _ tparams _ _)) =>
-    (ids_fit tparams tps)
-  | _ =>
-    false)
-
-mutual
-def eq_type (ss : List ADTSort) (es : List Id) (vs : List Id) (t : Ty) : Bool :=
-  (match t with
-  | Ty.IntegerType =>
-    true
-  | Ty.BooleanType =>
-    true
-  | Ty.UnitType =>
-    true
-  | Ty.CharType =>
-    true
-  | Ty.RealType =>
-    true
-  | Ty.StringType =>
-    true
-  | (Ty.BVType _ _) =>
-    true
-  | (Ty.FPType _ _) =>
-    true
-  | Ty.RoundingModeType =>
-    true
-  | (Ty.TypeParameter x) =>
-    (mem_id x vs)
-  | (Ty.TupleType ts) =>
-    (eq_types ss es vs ts)
-  | (Ty.SetType u) =>
-    (eq_type ss es vs u)
-  | (Ty.BagType u) =>
-    (eq_type ss es vs u)
-  | (Ty.MapType u w) =>
-    ((eq_type ss es vs u) && (eq_type ss es vs w))
-  | (Ty.ADTType s tps) =>
-    ((sort_has_equality ss s) || (((mem_id s es) && (sort_arity_fits ss s tps)) && (eq_types ss es vs tps)))
-  | _ =>
-    false)
-
-def eq_types (ss : List ADTSort) (es : List Id) (vs : List Id) (ts : List Ty) : Bool :=
-  (match ts with
-  | List.nil =>
-    true
-  | (List.cons t rest) =>
-    ((eq_type ss es vs t) && (eq_types ss es vs rest)))
-end
-
-def all_eq_types (ss : List ADTSort) (es : List Id) (vs : List Id) (ts : List Ty) : Bool :=
-  (eq_types ss es vs ts)
-
-def ctors_fields_eq (cs : List Constructor) (ss : List ADTSort) (es : List Id) (s : Id) (tparams : List Id) : Bool :=
-  (match cs with
-  | List.nil =>
-    true
-  | (List.cons (Constructor.Constructor _ s2 fs) rest) =>
-    (((!(decide (s2 = s))) || (all_eq_types ss es tparams (param_types fs))) && (ctors_fields_eq rest ss es s tparams)))
-
-def sort_fields_eq (cs : List Constructor) (ss : List ADTSort) (es : List Id) (s : Id) : Bool :=
-  (match (lookup_sort ss s) with
-  | (Result.Ok (ADTSort.Sort _ tparams _ _)) =>
-    (ctors_fields_eq cs ss es s tparams)
-  | _ =>
-    false)
-
-def filter_fields_eq (cs : List Constructor) (ss : List ADTSort) (es : List Id) (xs : List Id) : List Id :=
-  (match xs with
-  | List.nil =>
-    List.nil
-  | (List.cons x rest) =>
-    (if _h : (sort_fields_eq cs ss es x) = true then
-      (List.cons x (filter_fields_eq cs ss es rest))
-    else
-      (filter_fields_eq cs ss es rest)))
-
-def all_fields_eq (cs : List Constructor) (ss : List ADTSort) (es : List Id) (xs : List Id) : Bool :=
-  (match xs with
-  | List.nil =>
-    true
-  | (List.cons x rest) =>
-    ((sort_fields_eq cs ss es x) && (all_fields_eq cs ss es rest)))
-
-def eq_sorts_iter (cs : List Constructor) (ss : List ADTSort) (k : Int) (es : List Id) : List Id :=
-  (if _h : k ≤ (0 : Int) then
-    es
-  else
-    (eq_sorts_iter cs ss (k - (1 : Int)) (filter_fields_eq cs ss es es)))
-termination_by k.toNat
-decreasing_by omega
-
-def sort_ids (ss : List ADTSort) : List Id :=
-  (match ss with
-  | List.nil =>
-    List.nil
-  | (List.cons (ADTSort.Sort s _ _ _) rest) =>
-    (List.cons s (sort_ids rest)))
-
-def sort_count (ss : List ADTSort) : Int :=
-  (match ss with
-  | List.nil =>
-    (0 : Int)
-  | (List.cons _ rest) =>
-    ((1 : Int) + (sort_count rest)))
-
-def eq_sorts (cs : List Constructor) (ss : List ADTSort) : List Id :=
-  (let es := (eq_sorts_iter cs ss ((sort_count ss) + (1 : Int)) (sort_ids ss))
-  (if _h : (all_fields_eq cs ss es es) = true then
-    es
-  else
-    List.nil))
-
-def find_instance (gt : List Instance) (g : Id) (tps : List Ty) : Option Instance :=
-  (match gt with
-  | List.nil =>
-    Option.none
-  | (List.cons i rest) =>
-    (match i with
-    | (Instance.Instance h us _ _) =>
-      (if _h : (h = g) ∧ ((erase_all us) = tps) then
-        (Option.some i)
-      else
-        (find_instance rest g tps))))
-
-def invariant_ok (ss : List ADTSort) (gt : List Instance) (s : Id) (tps : List Ty) : Bool :=
-  (match (lookup_sort ss s) with
-  | (Result.Ok (ADTSort.Sort _ _ inv _)) =>
-    (match inv with
-    | Option.none =>
-      true
-    | (Option.some f) =>
-      (match (find_instance gt f tps) with
-      | (Option.some (Instance.Instance _ _ ts r)) =>
-        ((decide ((erase r) = Ty.BooleanType)) && (decide ((erase_all ts) = (List.cons (Ty.ADTType s tps) List.nil))))
-      | Option.none =>
-        false))
-  | _ =>
-    false)
-
-def is_error (e : Expr) : Bool :=
-  (match e with
-  | Expr.Error =>
-    true
-  | _ =>
-    false)
-
-def ctx_vars (ctx : List Param) (e : Expr) : Bool :=
-  (decide (∀ (z : Id), ((!(occurs_free z e)) || (is_some_type (ctx_type ctx z))) = true))
-
-def eq_vars (cs : List Constructor) (ss : List ADTSort) (ctx : List Param) (e : Expr) : Bool :=
-  (decide (∀ (z : Id), ((!(occurs_free z e)) || (match (ctx_type ctx z) with
-    | (Option.some t) =>
-      (eq_type ss (eq_sorts cs ss) List.nil t)
-    | Option.none =>
-      false)) = true))
-
-def all_boolean (ts : List Ty) : Bool :=
-  (match ts with
-  | List.nil =>
-    true
-  | (List.cons t rest) =>
-    ((decide (t = Ty.BooleanType)) && (all_boolean rest)))
-
-def map_tuple_type (a : Option (List Ty)) : Option Ty :=
-  (match a with
-  | (Option.some ts) =>
-    (Option.some (Ty.TupleType ts))
-  | Option.none =>
-    Option.none)
-
-def type_at (ts : List Ty) (i : Int) : Option Ty :=
-  (match ts with
-  | List.nil =>
-    Option.none
-  | (List.cons t rest) =>
-    (if _h : i = (1 : Int) then
-      (Option.some t)
-    else
-      (type_at rest (i - (1 : Int)))))
-
-def boolean_of (a : Option Ty) : Option Ty :=
-  (match a with
-  | (Option.some _) =>
-    (Option.some Ty.BooleanType)
-  | Option.none =>
-    Option.none)
-
-def set_op_type (a : Option Ty) (b : Option Ty) : Option Ty :=
-  (match a with
-  | (Option.some (Ty.SetType t)) =>
-    (match b with
-    | (Option.some (Ty.SetType u)) =>
-      (if _h : u = t then
-        (Option.some (Ty.SetType t))
-      else
-        Option.none)
-    | _ =>
-      Option.none)
-  | _ =>
-    Option.none)
-
-def bag_op_type (a : Option Ty) (b : Option Ty) : Option Ty :=
-  (match a with
-  | (Option.some (Ty.BagType t)) =>
-    (match b with
-    | (Option.some (Ty.BagType u)) =>
-      (if _h : u = t then
-        (Option.some (Ty.BagType t))
-      else
-        Option.none)
-    | _ =>
-      Option.none)
-  | _ =>
-    Option.none)
-
-mutual
-def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Param) (e : Expr) : Option Ty :=
-  (match P with
-  | (Program.Program _ cs ss _ _ _) =>
-    (match e with
-    | (Expr.IntegerLiteral _) =>
-      (Option.some Ty.IntegerType)
-    | (Expr.BooleanLiteral _) =>
-      (Option.some Ty.BooleanType)
-    | Expr.UnitLiteral =>
-      (Option.some Ty.UnitType)
-    | (Expr.Variable x) =>
-      (erase_type (ctx_type ctx x))
-    | (Expr.Let y v b) =>
-      (match (type_of P gt sub ctx v) with
-      | (Option.some t) =>
-        (type_of P gt sub (List.cons (Param.Param y t) ctx) b)
-      | Option.none =>
-        Option.none)
-    | (Expr.IfExpr c t f) =>
-      (if _h : (is_type Ty.BooleanType (type_of P gt sub ctx c)) = true then
-        (if _h : (is_error t) = true then
-          (type_of P gt sub ctx f)
-        else
-          (if _h : (is_error f) = true then
-            (type_of P gt sub ctx t)
-          else
-            (match (type_of P gt sub ctx t) with
-            | (Option.some a) =>
-              (match (type_of P gt sub ctx f) with
-              | (Option.some b) =>
-                (if _h : a = b then
-                  (Option.some a)
-                else
-                  Option.none)
-              | Option.none =>
-                Option.none)
-            | Option.none =>
-              Option.none)))
-      else
-        Option.none)
-    | (Expr.Assume p b) =>
-      (if _h : (is_type Ty.BooleanType (type_of P gt sub ctx p)) = true then
-        (type_of P gt sub ctx b)
-      else
-        Option.none)
-    | (Expr.And es) =>
-      (match (type_of_list P gt sub ctx es) with
-      | (Option.some ts) =>
-        (if _h : (all_boolean ts) = true then
-          (Option.some Ty.BooleanType)
-        else
-          Option.none)
-      | Option.none =>
-        Option.none)
-    | (Expr.Or es) =>
-      (match (type_of_list P gt sub ctx es) with
-      | (Option.some ts) =>
-        (if _h : (all_boolean ts) = true then
-          (Option.some Ty.BooleanType)
-        else
-          Option.none)
-      | Option.none =>
-        Option.none)
-    | (Expr.ADTSelector a sel) =>
-      (match (type_of P gt sub ctx a) with
-      | (Option.some (Ty.ADTType s tps)) =>
-        (selector_type cs ss s tps sel)
-      | _ =>
-        Option.none)
-    | (Expr.CharLiteral _) =>
-      (Option.some Ty.CharType)
-    | (Expr.BVLiteral sg w _) =>
-      (Option.some (Ty.BVType sg w))
-    | (Expr.FractionLiteral _ _) =>
-      (Option.some Ty.RealType)
-    | (Expr.FPLiteral ex m _) =>
-      (Option.some (Ty.FPType ex m))
-    | (Expr.StringLiteral _) =>
-      (Option.some Ty.StringType)
-    | Expr.RoundNearestTiesToEven =>
-      (Option.some Ty.RoundingModeType)
-    | Expr.RoundNearestTiesToAway =>
-      (Option.some Ty.RoundingModeType)
-    | Expr.RoundTowardPositive =>
-      (Option.some Ty.RoundingModeType)
-    | Expr.RoundTowardNegative =>
-      (Option.some Ty.RoundingModeType)
-    | Expr.RoundTowardZero =>
-      (Option.some Ty.RoundingModeType)
-    | (Expr.Plus a b) =>
-      (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b))
-    | (Expr.Minus a b) =>
-      (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b))
-    | (Expr.Times a b) =>
-      (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b))
-    | (Expr.Division a b) =>
-      (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b))
-    | (Expr.Remainder a b) =>
-      (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b))
-    | (Expr.Modulo a b) =>
-      (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b))
-    | (Expr.BVAnd a b) =>
-      (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b))
-    | (Expr.BVOr a b) =>
-      (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b))
-    | (Expr.BVXor a b) =>
-      (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b))
-    | (Expr.BVShiftLeft a b) =>
-      (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b))
-    | (Expr.BVAShiftRight a b) =>
-      (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b))
-    | (Expr.BVLShiftRight a b) =>
-      (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b))
-    | (Expr.FPMax a b) =>
-      (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b))
-    | (Expr.FPMin a b) =>
-      (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b))
-    | (Expr.UMinus a) =>
-      (scalar_1 (type_of P gt sub ctx a))
-    | (Expr.BVNot a) =>
-      (scalar_1 (type_of P gt sub ctx a))
-    | (Expr.FPUMinus a) =>
-      (scalar_1 (type_of P gt sub ctx a))
-    | (Expr.FPAbs a) =>
-      (scalar_1 (type_of P gt sub ctx a))
-    | (Expr.LessThan a b) =>
-      (boolean_of (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b)))
-    | (Expr.LessEquals a b) =>
-      (boolean_of (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b)))
-    | (Expr.GreaterThan a b) =>
-      (boolean_of (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b)))
-    | (Expr.GreaterEquals a b) =>
-      (boolean_of (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b)))
-    | (Expr.FPEquals a b) =>
-      (boolean_of (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b)))
-    | (Expr.FPLessThan a b) =>
-      (boolean_of (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b)))
-    | (Expr.FPGreaterThan a b) =>
-      (boolean_of (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b)))
-    | (Expr.FPLessEquals a b) =>
-      (boolean_of (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b)))
-    | (Expr.FPGreaterEquals a b) =>
-      (boolean_of (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b)))
-    | (Expr.FPIsZero a) =>
-      (boolean_of (scalar_1 (type_of P gt sub ctx a)))
-    | (Expr.FPIsInfinite a) =>
-      (boolean_of (scalar_1 (type_of P gt sub ctx a)))
-    | (Expr.FPIsNaN a) =>
-      (boolean_of (scalar_1 (type_of P gt sub ctx a)))
-    | (Expr.FPIsNegative a) =>
-      (boolean_of (scalar_1 (type_of P gt sub ctx a)))
-    | (Expr.FPIsPositive a) =>
-      (boolean_of (scalar_1 (type_of P gt sub ctx a)))
-    | (Expr.FPIsNormal a) =>
-      (boolean_of (scalar_1 (type_of P gt sub ctx a)))
-    | (Expr.FPIsSubnormal a) =>
-      (boolean_of (scalar_1 (type_of P gt sub ctx a)))
-    | (Expr.BVNarrowingCast a w) =>
-      (match (type_of P gt sub ctx a) with
-      | (Option.some (Ty.BVType sg _)) =>
-        (Option.some (Ty.BVType sg w))
-      | _ =>
-        Option.none)
-    | (Expr.BVWideningCast a w) =>
-      (match (type_of P gt sub ctx a) with
-      | (Option.some (Ty.BVType sg _)) =>
-        (Option.some (Ty.BVType sg w))
-      | _ =>
-        Option.none)
-    | (Expr.BVUnsignedToSigned a) =>
-      (match (type_of P gt sub ctx a) with
-      | (Option.some (Ty.BVType _ w)) =>
-        (Option.some (Ty.BVType true w))
-      | _ =>
-        Option.none)
-    | (Expr.BVSignedToUnsigned a) =>
-      (match (type_of P gt sub ctx a) with
-      | (Option.some (Ty.BVType _ w)) =>
-        (Option.some (Ty.BVType false w))
-      | _ =>
-        Option.none)
-    | (Expr.BVToInt a) =>
-      (match (type_of P gt sub ctx a) with
-      | (Option.some (Ty.BVType _ _)) =>
-        (Option.some Ty.IntegerType)
-      | _ =>
-        Option.none)
-    | (Expr.IntToBV w sg a) =>
-      (if _h : (is_type Ty.IntegerType (type_of P gt sub ctx a)) = true then
-        (Option.some (Ty.BVType sg w))
-      else
-        Option.none)
-    | (Expr.StringConcat a b) =>
-      (if _h : ((is_type Ty.StringType (type_of P gt sub ctx a)) = true) ∧ ((is_type Ty.StringType (type_of P gt sub ctx b)) = true) then
-        (Option.some Ty.StringType)
-      else
-        Option.none)
-    | (Expr.SubString a b c) =>
-      (if _h : (((is_type Ty.StringType (type_of P gt sub ctx a)) = true) ∧ ((is_type Ty.IntegerType (type_of P gt sub ctx b)) = true)) ∧ ((is_type Ty.IntegerType (type_of P gt sub ctx c)) = true) then
-        (Option.some Ty.StringType)
-      else
-        Option.none)
-    | (Expr.StringLength a) =>
-      (if _h : (is_type Ty.StringType (type_of P gt sub ctx a)) = true then
-        (Option.some Ty.IntegerType)
-      else
-        Option.none)
-    | (Expr.FPAdd r a b) =>
-      (if _h : (is_type Ty.RoundingModeType (type_of P gt sub ctx r)) = true then
-        (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b))
-      else
-        Option.none)
-    | (Expr.FPSub r a b) =>
-      (if _h : (is_type Ty.RoundingModeType (type_of P gt sub ctx r)) = true then
-        (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b))
-      else
-        Option.none)
-    | (Expr.FPMul r a b) =>
-      (if _h : (is_type Ty.RoundingModeType (type_of P gt sub ctx r)) = true then
-        (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b))
-      else
-        Option.none)
-    | (Expr.FPDiv r a b) =>
-      (if _h : (is_type Ty.RoundingModeType (type_of P gt sub ctx r)) = true then
-        (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b))
-      else
-        Option.none)
-    | (Expr.FPFMA r a b c) =>
-      (if _h : ((is_type Ty.RoundingModeType (type_of P gt sub ctx r)) = true) ∧ ((is_some_type (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx c))) = true) then
-        (scalar_2 (type_of P gt sub ctx a) (type_of P gt sub ctx b))
-      else
-        Option.none)
-    | (Expr.FPRound r a) =>
-      (if _h : (is_type Ty.RoundingModeType (type_of P gt sub ctx r)) = true then
-        (scalar_1 (type_of P gt sub ctx a))
-      else
-        Option.none)
-    | (Expr.Sqrt r a) =>
-      (if _h : (is_type Ty.RoundingModeType (type_of P gt sub ctx r)) = true then
-        (scalar_1 (type_of P gt sub ctx a))
-      else
-        Option.none)
-    | (Expr.FPCast ex m r a) =>
-      (if _h : ((is_type Ty.RoundingModeType (type_of P gt sub ctx r)) = true) ∧ ((is_some_type (scalar_1 (type_of P gt sub ctx a))) = true) then
-        (Option.some (Ty.FPType ex m))
-      else
-        Option.none)
-    | (Expr.FPFromBinary ex m a) =>
-      (if _h : (is_some_type (scalar_1 (type_of P gt sub ctx a))) = true then
-        (Option.some (Ty.FPType ex m))
-      else
-        Option.none)
-    | (Expr.FPToBV w sg r a) =>
-      (if _h : ((is_type Ty.RoundingModeType (type_of P gt sub ctx r)) = true) ∧ ((is_some_type (scalar_1 (type_of P gt sub ctx a))) = true) then
-        (Option.some (Ty.BVType sg w))
-      else
-        Option.none)
-    | (Expr.FPToReal a) =>
-      (if _h : (is_some_type (scalar_1 (type_of P gt sub ctx a))) = true then
-        (Option.some Ty.RealType)
-      else
-        Option.none)
-    | (Expr.Implies a b) =>
-      (if _h : ((is_type Ty.BooleanType (type_of P gt sub ctx a)) = true) ∧ ((is_type Ty.BooleanType (type_of P gt sub ctx b)) = true) then
-        (Option.some Ty.BooleanType)
-      else
-        Option.none)
-    | (Expr.Equals a b) =>
-      (match (type_of P gt sub ctx a) with
-      | (Option.some t) =>
-        (match (type_of P gt sub ctx b) with
-        | (Option.some u) =>
-          (if _h : u = t then
-            (Option.some Ty.BooleanType)
-          else
-            Option.none)
-        | Option.none =>
-          Option.none)
-      | Option.none =>
-        Option.none)
-    | (Expr.Not a) =>
-      (match (type_of P gt sub ctx a) with
-      | (Option.some Ty.BooleanType) =>
-        (Option.some Ty.BooleanType)
-      | _ =>
-        Option.none)
-    | (Expr.Tuple es) =>
-      (map_tuple_type (type_of_list P gt sub ctx es))
-    | (Expr.TupleSelect t i) =>
-      (match (type_of P gt sub ctx t) with
-      | (Option.some (Ty.TupleType ts)) =>
-        (if _h : (1 : Int) ≤ i then
-          (type_at ts i)
-        else
-          Option.none)
-      | _ =>
-        Option.none)
-    | (Expr.ADT c tps args) =>
-      (let tps2 := (erase_all (subst_types sub tps))
-      (match (ctor_sort cs c) with
-      | (Option.some s) =>
-        (match (field_types cs ss s tps2 c) with
-        | (Option.some fs) =>
-          (match (type_of_list P gt sub ctx args) with
-          | (Option.some ats) =>
-            (if _h : (((invariant_ok ss gt s tps2) = true) ∧ (ats = (erase_all fs))) ∧ ((¬ ((sort_has_equality ss s) = true)) ∨ ((eq_types ss (eq_sorts cs ss) List.nil fs) = true)) then
-              (Option.some (Ty.ADTType s tps2))
-            else
-              Option.none)
-          | Option.none =>
-            Option.none)
-        | Option.none =>
-          Option.none)
-      | Option.none =>
-        Option.none))
-    | (Expr.IsConstructor a _) =>
-      (match (type_of P gt sub ctx a) with
-      | (Option.some (Ty.ADTType _ _)) =>
-        (Option.some Ty.BooleanType)
-      | _ =>
-        Option.none)
-    | (Expr.Lambda ps b) =>
-      (let ts := (subst_types sub (param_types ps))
-      (match (type_of P gt sub (append_params (zip_params (param_ids ps) (erase_all ts)) ctx) b) with
-      | (Option.some u) =>
-        (Option.some (Ty.FunctionType (erase_all ts) u))
-      | Option.none =>
-        Option.none))
-    | (Expr.Application f args) =>
-      (match (type_of P gt sub ctx f) with
-      | (Option.some (Ty.FunctionType ts u)) =>
-        (match (type_of_list P gt sub ctx args) with
-        | (Option.some ats) =>
-          (if _h : ats = ts then
-            (Option.some u)
-          else
-            Option.none)
-        | Option.none =>
-          Option.none)
-      | _ =>
-        Option.none)
-    | (Expr.FunctionInvocation g tps args) =>
-      (match (find_instance gt g (erase_all (subst_types sub tps))) with
-      | (Option.some (Instance.Instance _ _ ts u)) =>
-        (match (type_of_list P gt sub ctx args) with
-        | (Option.some ats) =>
-          (if _h : ats = (erase_all ts) then
-            (Option.some (erase u))
-          else
-            Option.none)
-        | Option.none =>
-          Option.none)
-      | Option.none =>
-        Option.none)
-    | (Expr.FiniteSet es base) =>
-      (let t := (erase (subst_type sub base))
-      (match (type_of_list P gt sub ctx es) with
-      | (Option.some ats) =>
-        (if _h : (all_same_type t ats) = true then
-          (Option.some (Ty.SetType t))
-        else
-          Option.none)
-      | Option.none =>
-        Option.none))
-    | (Expr.SetAdd a b) =>
-      (match (type_of P gt sub ctx a) with
-      | (Option.some (Ty.SetType t)) =>
-        (match (type_of P gt sub ctx b) with
-        | (Option.some u) =>
-          (if _h : u = t then
-            (Option.some (Ty.SetType t))
-          else
-            Option.none)
-        | Option.none =>
-          Option.none)
-      | _ =>
-        Option.none)
-    | (Expr.ElementOfSet a b) =>
-      (match (type_of P gt sub ctx a) with
-      | (Option.some u) =>
-        (match (type_of P gt sub ctx b) with
-        | (Option.some (Ty.SetType t)) =>
-          (if _h : u = t then
-            (Option.some Ty.BooleanType)
-          else
-            Option.none)
-        | _ =>
-          Option.none)
-      | Option.none =>
-        Option.none)
-    | (Expr.SubsetOf a b) =>
-      (match (type_of P gt sub ctx a) with
-      | (Option.some (Ty.SetType t)) =>
-        (match (type_of P gt sub ctx b) with
-        | (Option.some (Ty.SetType u)) =>
-          (if _h : u = t then
-            (Option.some Ty.BooleanType)
-          else
-            Option.none)
-        | _ =>
-          Option.none)
-      | _ =>
-        Option.none)
-    | (Expr.SetIntersection a b) =>
-      (set_op_type (type_of P gt sub ctx a) (type_of P gt sub ctx b))
-    | (Expr.SetUnion a b) =>
-      (set_op_type (type_of P gt sub ctx a) (type_of P gt sub ctx b))
-    | (Expr.SetDifference a b) =>
-      (set_op_type (type_of P gt sub ctx a) (type_of P gt sub ctx b))
-    | (Expr.FiniteBag es base) =>
-      (let t := (erase (subst_type sub base))
-      (if _h : (type_of_pairs P gt sub ctx t Ty.IntegerType es) = true then
-        (Option.some (Ty.BagType t))
-      else
-        Option.none))
-    | (Expr.BagAdd a b) =>
-      (match (type_of P gt sub ctx a) with
-      | (Option.some (Ty.BagType t)) =>
-        (match (type_of P gt sub ctx b) with
-        | (Option.some u) =>
-          (if _h : u = t then
-            (Option.some (Ty.BagType t))
-          else
-            Option.none)
-        | Option.none =>
-          Option.none)
-      | _ =>
-        Option.none)
-    | (Expr.MultiplicityInBag a b) =>
-      (match (type_of P gt sub ctx a) with
-      | (Option.some u) =>
-        (match (type_of P gt sub ctx b) with
-        | (Option.some (Ty.BagType t)) =>
-          (if _h : u = t then
-            (Option.some Ty.IntegerType)
-          else
-            Option.none)
-        | _ =>
-          Option.none)
-      | Option.none =>
-        Option.none)
-    | (Expr.BagIntersection a b) =>
-      (bag_op_type (type_of P gt sub ctx a) (type_of P gt sub ctx b))
-    | (Expr.BagUnion a b) =>
-      (bag_op_type (type_of P gt sub ctx a) (type_of P gt sub ctx b))
-    | (Expr.BagDifference a b) =>
-      (bag_op_type (type_of P gt sub ctx a) (type_of P gt sub ctx b))
-    | (Expr.FiniteMap es d kt vt) =>
-      (let k := (erase (subst_type sub kt))
-      (let v := (erase (subst_type sub vt))
-      (match (type_of P gt sub ctx d) with
-      | (Option.some v2) =>
-        (if _h : ((type_of_pairs P gt sub ctx k v es) = true) ∧ (v2 = v) then
-          (Option.some (Ty.MapType k v))
-        else
-          Option.none)
-      | Option.none =>
-        Option.none)))
-    | (Expr.MapApply a b) =>
-      (match (type_of P gt sub ctx a) with
-      | (Option.some (Ty.MapType k v)) =>
-        (match (type_of P gt sub ctx b) with
-        | (Option.some k2) =>
-          (if _h : k2 = k then
-            (Option.some v)
-          else
-            Option.none)
-        | Option.none =>
-          Option.none)
-      | _ =>
-        Option.none)
-    | (Expr.MapUpdated a b c) =>
-      (match (type_of P gt sub ctx a) with
-      | (Option.some (Ty.MapType k v)) =>
-        (match (type_of P gt sub ctx b) with
-        | (Option.some k2) =>
-          (match (type_of P gt sub ctx c) with
-          | (Option.some v2) =>
-            (if _h : (k2 = k) ∧ (v2 = v) then
-              (Option.some (Ty.MapType k v))
-            else
-              Option.none)
-          | Option.none =>
-            Option.none)
-        | Option.none =>
-          Option.none)
-      | _ =>
-        Option.none)
-    | (Expr.MapMerge a b c) =>
-      (match (type_of P gt sub ctx a) with
-      | (Option.some (Ty.SetType k0)) =>
-        (match (type_of P gt sub ctx b) with
-        | (Option.some (Ty.MapType k v)) =>
-          (match (type_of P gt sub ctx c) with
-          | (Option.some (Ty.MapType k2 v2)) =>
-            (if _h : ((k0 = k) ∧ (k2 = k)) ∧ (v2 = v) then
-              (Option.some (Ty.MapType k v))
-            else
-              Option.none)
-          | _ =>
-            Option.none)
-        | _ =>
-          Option.none)
-      | _ =>
-        Option.none)
-    | (Expr.PropAnd _) =>
-      (if _h : (ctx_vars ctx e) = true then
-        (Option.some Ty.PropType)
-      else
-        Option.none)
-    | (Expr.PropOr _) =>
-      (if _h : (ctx_vars ctx e) = true then
-        (Option.some Ty.PropType)
-      else
-        Option.none)
-    | (Expr.PropImplies _ _) =>
-      (if _h : (ctx_vars ctx e) = true then
-        (Option.some Ty.PropType)
-      else
-        Option.none)
-    | (Expr.PropNot _) =>
-      (if _h : (ctx_vars ctx e) = true then
-        (Option.some Ty.PropType)
-      else
-        Option.none)
-    | (Expr.PropEquals _ _) =>
-      (if _h : (ctx_vars ctx e) = true then
-        (Option.some Ty.PropType)
-      else
-        Option.none)
-    | (Expr.PropIf _ _ _) =>
-      (if _h : (ctx_vars ctx e) = true then
-        (Option.some Ty.PropType)
-      else
-        Option.none)
-    | (Expr.Forall _ _) =>
-      (if _h : (ctx_vars ctx e) = true then
-        (Option.some Ty.PropType)
-      else
-        Option.none)
-    | (Expr.ExtEquals _ _) =>
-      (if _h : (ctx_vars ctx e) = true then
-        (Option.some Ty.PropType)
-      else
-        Option.none)
-    | (Expr.ExtElementOfSet _ _) =>
-      (if _h : (ctx_vars ctx e) = true then
-        (Option.some Ty.PropType)
-      else
-        Option.none)
-    | (Expr.ExtSubsetOf _ _) =>
-      (if _h : (ctx_vars ctx e) = true then
-        (Option.some Ty.PropType)
-      else
-        Option.none)
-    | (Expr.PropAssume p b) =>
-      (if _h : (eq_vars cs ss ctx p) = true then
-        (type_of P gt sub ctx b)
-      else
-        Option.none)
-    | _ =>
-      Option.none))
-
-def type_of_list (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Param) (es : List Expr) : Option (List Ty) :=
-  (match es with
-  | List.nil =>
-    (Option.some List.nil)
-  | (List.cons e rest) =>
-    (match (type_of P gt sub ctx e) with
-    | (Option.some t) =>
-      (match (type_of_list P gt sub ctx rest) with
-      | (Option.some ts) =>
-        (Option.some (List.cons t ts))
-      | Option.none =>
-        Option.none)
-    | Option.none =>
-      Option.none))
-
-def type_of_pairs (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Param) (k : Ty) (v : Ty) (es : List ExprPair) : Bool :=
-  (match es with
-  | List.nil =>
-    true
-  | (List.cons (ExprPair.ExprPair a b) rest) =>
-    (((is_type k (type_of P gt sub ctx a)) && (is_type v (type_of P gt sub ctx b))) && (type_of_pairs P gt sub ctx k v rest)))
-end
-
-def ids_fit_exactly (xs : List Id) (ts : List Ty) : Bool :=
-  (match xs with
-  | List.nil =>
-    (match ts with
-    | List.nil =>
-      true
-    | _ =>
-      false)
-  | (List.cons _ rest) =>
-    (match ts with
-    | List.nil =>
-      false
-    | (List.cons _ more) =>
-      (ids_fit_exactly rest more)))
-
-def instances_ok (P : Program) (gt : List Instance) (insts : List Instance) : Bool :=
-  (match insts with
-  | List.nil =>
-    true
-  | (List.cons (Instance.Instance g tps ts u) rest) =>
-    ((match P with
-    | (Program.Program fs _ _ _ _ _) =>
-      (match (lookup_fun fs g) with
-      | (Result.Ok (FunDef.FunDef _ tparams ids pts r body)) =>
-        (let sub := (zip_params tparams tps)
-        (((ids_fit_exactly ids ts) && ((decide ((erase_all ts) = (erase_all (subst_types sub pts)))) && (decide ((erase u) = (erase (subst_type sub r)))))) && (is_type (erase u) (type_of P gt sub (zip_params ids ts) body))))
-      | _ =>
-        false)) && (instances_ok P gt rest)))
-
-def env_subst (O : Oracle) (tys : List TypeBinding) : List Param :=
-  (match tys with
-  | List.nil =>
-    List.nil
-  | (List.cons (TypeBinding.TypeBinding x u uenv) rest) =>
-    (List.cons (Param.Param x (O.resolve uenv u)) (env_subst O rest)))
-
-mutual
-def value_type (O : Oracle) (P : Program) (gt : List Instance) (v : Value) : Option Ty :=
-  match v with
-  | (Value.IntV _) =>
-    (Option.some Ty.IntegerType)
-  | (Value.BoolV _) =>
-    (Option.some Ty.BooleanType)
-  | Value.UnitV =>
-    (Option.some Ty.UnitType)
-  | (Value.CharV _) =>
-    (Option.some Ty.CharType)
-  | (Value.RealV _ _) =>
-    (Option.some Ty.RealType)
-  | (Value.StringV _) =>
-    (Option.some Ty.StringType)
-  | (Value.BVV sg w _) =>
-    (Option.some (Ty.BVType sg w))
-  | (Value.FPV ex m _) =>
-    (Option.some (Ty.FPType ex m))
-  | (Value.RoundingModeV _) =>
-    (Option.some Ty.RoundingModeType)
-  | (Value.TupleV xs) =>
-    (map_tuple_type (value_types O P gt xs))
-  | (Value.ClosureV ps b env) =>
-    (match env with
-    | (Env.Env tys vars) =>
-      (let sub := (env_subst O tys)
-      (let ts := (subst_types sub (param_types ps))
-      (match (captured_ctx O P gt (Expr.Lambda ps b) List.nil vars) with
-      | (Option.some ctx) =>
-        (match (type_of P gt sub (append_params (zip_params (param_ids ps) (erase_all ts)) ctx) b) with
-        | (Option.some u) =>
-          (Option.some (Ty.FunctionType (erase_all ts) u))
-        | Option.none =>
-          Option.none)
-      | Option.none =>
-        Option.none))))
-  | (Value.SetV t _) =>
-    (Option.some (Ty.SetType (erase t)))
-  | (Value.BagV t _) =>
-    (Option.some (Ty.BagType (erase t)))
-  | (Value.MapV k t _ _) =>
-    (Option.some (Ty.MapType (erase k) (erase t)))
-  | (Value.ADTV c tps _) =>
-    (match P with
-    | (Program.Program _ cs _ _ _ _) =>
-      (match (ctor_sort cs c) with
-      | (Option.some s) =>
-        (Option.some (Ty.ADTType s tps))
-      | Option.none =>
-        Option.none))
-  | (Value.PropV _ _) =>
-    (Option.some Ty.PropType)
-  | (Value.ArrayV _) =>
-    Option.none
-
-def value_types (O : Oracle) (P : Program) (gt : List Instance) (vs : List Value) : Option (List Ty) :=
-  (match vs with
-  | List.nil =>
-    (Option.some List.nil)
-  | (List.cons v rest) =>
-    (match (value_type O P gt v) with
-    | (Option.some t) =>
-      (match (value_types O P gt rest) with
-      | (Option.some ts) =>
-        (Option.some (List.cons t ts))
-      | Option.none =>
-        Option.none)
-    | Option.none =>
-      Option.none))
-
-def captured_ctx (O : Oracle) (P : Program) (gt : List Instance) (e : Expr) (seen : List Id) (bs : List Binding) : Option (List Param) :=
-  (match bs with
-  | List.nil =>
-    (Option.some List.nil)
-  | (List.cons (Binding.Binding x v) rest) =>
-    (if _h : ((occurs_free x e) = true) ∧ (¬ ((mem_id x seen) = true)) then
-      (match (value_type O P gt v) with
-      | (Option.some t) =>
-        (match (captured_ctx O P gt e (List.cons x seen) rest) with
-        | (Option.some ctx) =>
-          (Option.some (List.cons (Param.Param x t) ctx))
-        | Option.none =>
-          Option.none)
-      | Option.none =>
-        Option.none)
-    else
-      (captured_ctx O P gt e (List.cons x seen) rest)))
-end
-
-def base_value (t : Ty) (v : Value) : Bool :=
-  (match t with
-  | Ty.IntegerType =>
-    (match v with
-    | (Value.IntV _) =>
-      true
-    | _ =>
-      false)
-  | Ty.BooleanType =>
-    (match v with
-    | (Value.BoolV _) =>
-      true
-    | _ =>
-      false)
-  | Ty.UnitType =>
-    (match v with
-    | Value.UnitV =>
-      true
-    | _ =>
-      false)
-  | Ty.CharType =>
-    (match v with
-    | (Value.CharV _) =>
-      true
-    | _ =>
-      false)
-  | Ty.RealType =>
-    (match v with
-    | (Value.RealV _ _) =>
-      true
-    | _ =>
-      false)
-  | Ty.StringType =>
-    (match v with
-    | (Value.StringV _) =>
-      true
-    | _ =>
-      false)
-  | Ty.RoundingModeType =>
-    (match v with
-    | (Value.RoundingModeV _) =>
-      true
-    | _ =>
-      false)
-  | (Ty.TypeParameter _) =>
-    (match v with
-    | (Value.IntV _) =>
-      true
-    | _ =>
-      false)
-  | (Ty.BVType sg w) =>
-    (match v with
-    | (Value.BVV sg2 w2 _) =>
-      ((decide (sg = sg2)) && (decide (w = w2)))
-    | _ =>
-      false)
-  | (Ty.FPType ex m) =>
-    (match v with
-    | (Value.FPV ex2 m2 _) =>
-      ((decide (ex = ex2)) && (decide (m = m2)))
-    | _ =>
-      false)
-  | _ =>
-    false)
-
-mutual
-def value_checks (O : Oracle) (P : Program) (gt : List Instance) (t : Ty) (v : Value) : Bool :=
-  (match t with
-  | (Ty.TupleType ts) =>
-    (match v with
-    | (Value.TupleV xs) =>
-      (values_check O P gt ts xs)
-    | _ =>
-      false)
-  | (Ty.ADTType s tps) =>
-    (match v with
-    | (Value.ADTV c _ xs) =>
-      (match P with
-      | (Program.Program _ cs ss _ _ _) =>
-        (match (field_types cs ss s tps c) with
-        | (Option.some fs) =>
-          (values_check O P gt (erase_all fs) xs)
-        | Option.none =>
-          false))
-    | _ =>
-      false)
-  | Ty.PropType =>
-    (match v with
-    | (Value.PropV e (Env.Env _ vars)) =>
-      (match (captured_ctx O P gt e List.nil vars) with
-      | (Option.some ctx) =>
-        ((ctx_vars ctx e) && (captured_check O P gt e List.nil vars))
-      | Option.none =>
-        false)
-    | _ =>
-      false)
-  | (Ty.SetType u) =>
-    (match v with
-    | (Value.SetV _ xs) =>
-      (all_check O P gt u xs)
-    | _ =>
-      false)
-  | (Ty.BagType u) =>
-    (match v with
-    | (Value.BagV _ xs) =>
-      (bag_check O P gt u xs)
-    | _ =>
-      false)
-  | (Ty.MapType k w) =>
-    (match v with
-    | (Value.MapV _ _ xs d) =>
-      ((map_check O P gt k w xs) && (value_checks O P gt w d))
-    | _ =>
-      false)
-  | (Ty.RefinementType _ u _) =>
-    (value_checks O P gt u v)
-  | (Ty.FunctionType ts u) =>
-    (match v with
-    | (Value.ClosureV ps b (Env.Env tys vars)) =>
-      (match (value_type O P gt v) with
-      | (Option.some ft) =>
-        ((decide ((erase ft) = (erase t))) && (captured_check O P gt (Expr.Lambda ps b) List.nil vars))
-      | Option.none =>
-        false)
-    | _ =>
-      false)
-  | _ =>
-    (base_value t v))
-termination_by (sizeOf v, sizeOf t)
-
-def values_check (O : Oracle) (P : Program) (gt : List Instance) (ts : List Ty) (vs : List Value) : Bool :=
-  (match ts with
-  | List.nil =>
-    (match vs with
-    | List.nil =>
-      true
-    | _ =>
-      false)
-  | (List.cons t rest) =>
-    (match vs with
-    | List.nil =>
-      false
-    | (List.cons v more) =>
-      ((value_checks O P gt t v) && (values_check O P gt rest more))))
-termination_by (sizeOf vs, 0)
-
-def all_check (O : Oracle) (P : Program) (gt : List Instance) (t : Ty) (vs : List Value) : Bool :=
-  (match vs with
-  | List.nil =>
-    true
-  | (List.cons v rest) =>
-    ((value_checks O P gt t v) && (all_check O P gt t rest)))
-termination_by (sizeOf vs, 0)
-
-def bag_check (O : Oracle) (P : Program) (gt : List Instance) (t : Ty) (xs : List BagEntry) : Bool :=
-  (match xs with
-  | List.nil =>
-    true
-  | (List.cons (BagEntry.BagEntry v _) rest) =>
-    ((value_checks O P gt t v) && (bag_check O P gt t rest)))
-termination_by (sizeOf xs, 0)
-
-def map_check (O : Oracle) (P : Program) (gt : List Instance) (k : Ty) (w : Ty) (xs : List MapEntry) : Bool :=
-  (match xs with
-  | List.nil =>
-    true
-  | (List.cons (MapEntry.MapEntry a b) rest) =>
-    (((value_checks O P gt k a) && (value_checks O P gt w b)) && (map_check O P gt k w rest)))
-termination_by (sizeOf xs, 0)
-
-def captured_check (O : Oracle) (P : Program) (gt : List Instance) (e : Expr) (seen : List Id) (bs : List Binding) : Bool :=
-  (match bs with
-  | List.nil =>
-    true
-  | (List.cons (Binding.Binding x v) rest) =>
-    (if _h : ((occurs_free x e) = true) ∧ (¬ ((mem_id x seen) = true)) then
-      ((match (value_type O P gt v) with
-      | (Option.some t) =>
-        (value_checks O P gt (erase t) v)
-      | Option.none =>
-        false) && (captured_check O P gt e (List.cons x seen) rest))
-    else
-      (captured_check O P gt e (List.cons x seen) rest)))
-termination_by (sizeOf bs, 0)
-end
-
-def admissible (O : Oracle) (P : Program) (t : Ty) (v : Value) : Bool :=
-  (decide (∃ (gt : List Instance), ((instances_ok P gt gt) && (value_checks O P gt (erase t) v)) = true))
 
 def append_pairs (xs : List IdPair) (ys : List IdPair) : List IdPair :=
   (match xs with
@@ -7027,6 +5774,12 @@ def equiv_value (v : Value) (w : Value) : Bool :=
       ((decide ((erase t) = (erase u))) && (equiv_values xs ys))
     | _ =>
       false)
+  | (Value.SetOpV t op l r) =>
+    (match w with
+    | (Value.SetOpV u op2 l2 r2) =>
+      (((decide ((erase t) = (erase u))) && (decide (op = op2))) && ((equiv_value l l2) && (equiv_value r r2)))
+    | _ =>
+      false)
   | (Value.BagV t xs) =>
     (match w with
     | (Value.BagV u ys) =>
@@ -7226,6 +5979,134 @@ def ext_subset (O : Oracle) (P : Program) (xs : List Value) (ys : List Value) : 
   | (List.cons x rest) =>
     ((ext_member O P ys x) && (ext_subset O P rest ys)))
 
+def member_env (v : Value) (s : Value) : Env :=
+  (Env.Env List.nil (List.cons (Binding.Binding "elem" v) (List.cons (Binding.Binding "set" s) List.nil)))
+
+def member_holds (O : Oracle) (P : Program) (s : Value) (v : Value) : Bool :=
+  (O.prop_holds P (member_env v s) (Expr.ExtElementOfSet (Expr.Variable "elem") (Expr.Variable "set")))
+
+def member_fails (O : Oracle) (P : Program) (s : Value) (v : Value) : Bool :=
+  (O.prop_fails P (member_env v s) (Expr.ExtElementOfSet (Expr.Variable "elem") (Expr.Variable "set")))
+
+def ext_member_set (O : Oracle) (P : Program) (s : Value) (v : Value) : Bool :=
+  (match s with
+  | (Value.SetV _ xs) =>
+    (ext_member O P xs v)
+  | (Value.SetOpV _ op l r) =>
+    (match op with
+    | BagOp.IntersectionOp =>
+      ((ext_member_set O P l v) && (ext_member_set O P r v))
+    | BagOp.UnionOp =>
+      ((ext_member_set O P l v) || (ext_member_set O P r v))
+    | BagOp.DifferenceOp =>
+      ((ext_member_set O P l v) && (member_fails O P r v)))
+  | _ =>
+    false)
+
+def ext_nonmember_set (O : Oracle) (P : Program) (s : Value) (v : Value) : Bool :=
+  (match s with
+  | (Value.SetV _ xs) =>
+    (!(ext_member O P xs v))
+  | (Value.SetOpV _ op l r) =>
+    (match op with
+    | BagOp.IntersectionOp =>
+      ((ext_nonmember_set O P l v) || (ext_nonmember_set O P r v))
+    | BagOp.UnionOp =>
+      ((ext_nonmember_set O P l v) && (ext_nonmember_set O P r v))
+    | BagOp.DifferenceOp =>
+      ((ext_nonmember_set O P l v) || (member_holds O P r v)))
+  | _ =>
+    true)
+
+def members_in (O : Oracle) (P : Program) (xs : List Value) (t : Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    true
+  | (List.cons x rest) =>
+    ((ext_member_set O P t x) && (members_in O P rest t)))
+
+def all_in (O : Oracle) (P : Program) (xs : List Value) (s : Value) (t : Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    true
+  | (List.cons x rest) =>
+    (((member_fails O P s x) || (ext_member_set O P t x)) && (all_in O P rest s t)))
+
+def cands_in (O : Oracle) (P : Program) (c : Value) (s : Value) (t : Value) : Bool :=
+  (match c with
+  | (Value.SetV _ xs) =>
+    (all_in O P xs s t)
+  | (Value.SetOpV _ op l r) =>
+    (match op with
+    | BagOp.UnionOp =>
+      ((cands_in O P l s t) && (cands_in O P r s t))
+    | _ =>
+      (cands_in O P l s t))
+  | _ =>
+    true)
+
+def ext_subset_set (O : Oracle) (P : Program) (s : Value) (t : Value) : Bool :=
+  (match s with
+  | (Value.SetV _ xs) =>
+    (members_in O P xs t)
+  | _ =>
+    (cands_in O P s s t))
+
+def members_out (O : Oracle) (P : Program) (xs : List Value) (t : Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    false
+  | (List.cons x rest) =>
+    ((ext_nonmember_set O P t x) || (members_out O P rest t)))
+
+def some_out (O : Oracle) (P : Program) (xs : List Value) (s : Value) (t : Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    false
+  | (List.cons x rest) =>
+    (((member_holds O P s x) && (ext_nonmember_set O P t x)) || (some_out O P rest s t)))
+
+def cands_out (O : Oracle) (P : Program) (c : Value) (s : Value) (t : Value) : Bool :=
+  (match c with
+  | (Value.SetV _ xs) =>
+    (some_out O P xs s t)
+  | (Value.SetOpV _ op l r) =>
+    (match op with
+    | BagOp.UnionOp =>
+      ((cands_out O P l s t) || (cands_out O P r s t))
+    | _ =>
+      (cands_out O P l s t))
+  | _ =>
+    false)
+
+def ext_nonsubset_set (O : Oracle) (P : Program) (s : Value) (t : Value) : Bool :=
+  (match s with
+  | (Value.SetV _ xs) =>
+    (members_out O P xs t)
+  | _ =>
+    (cands_out O P s s t))
+
+def is_set (v : Value) : Bool :=
+  (match v with
+  | (Value.SetV _ _) =>
+    true
+  | (Value.SetOpV _ _ _ _) =>
+    true
+  | _ =>
+    false)
+
+def prop_ext_equal (O : Oracle) (P : Program) (a : Value) (b : Value) : Bool :=
+  (if _h : (((is_set a) = true) ∧ ((is_set b) = true)) ∧ (((set_op a) = true) ∨ ((set_op b) = true)) then
+    ((ext_subset_set O P a b) && (ext_subset_set O P b a))
+  else
+    (O.ext_equal P a b))
+
+def prop_ext_unequal (O : Oracle) (P : Program) (a : Value) (b : Value) : Bool :=
+  (if _h : (((is_set a) = true) ∧ ((is_set b) = true)) ∧ (((set_op a) = true) ∨ ((set_op b) = true)) then
+    ((ext_nonsubset_set O P a b) || (ext_nonsubset_set O P b a))
+  else
+    (!(O.ext_equal P a b)))
+
 def equiv_result (r : Result Value) (s : Result Value) : Bool :=
   (match r with
   | (Result.Ok v) =>
@@ -7279,8 +6160,8 @@ def respects_resolve_all (O : Oracle) (tys1 : List TypeBinding) (ts : List Ty) (
 def respects_assumption (O : Oracle) (P : Program) (env : Env) (p : Expr) (env2 : Env) (q : Expr) : Bool :=
   ((!(equiv_value (Value.PropV p env) (Value.PropV q env2))) || ((decide ((O.assumption_holds P env p) = (O.assumption_holds P env2 q))) && (decide ((O.assumption_fails P env p) = (O.assumption_fails P env2 q)))))
 
-def respects_admits (O : Oracle) (P : Program) (t : Ty) (v : Value) (w : Value) : Bool :=
-  ((!(equiv_value v w)) || (decide ((O.admits P t v) = (O.admits P t w))))
+def respects_admits (O : Oracle) (P : Program) (v : Value) (w : Value) : Bool :=
+  ((!(equiv_value v w)) || (decide ((O.admits P v) = (O.admits P w))))
 
 def inert_expr (e : Expr) : Bool :=
   (match e with
@@ -7295,12 +6176,12 @@ def inert_expr (e : Expr) : Bool :=
   | _ =>
     false)
 
-def admitted (O : Oracle) (P : Program) (t : Ty) (v : Value) : Bool :=
-  ((admissible O P t v) && (match v with
+def admissible (O : Oracle) (P : Program) (v : Value) : Bool :=
+  (match v with
   | (Value.ClosureV _ body _) =>
-    ((inert_expr body) || (O.admits P (erase t) v))
+    ((inert_expr body) || (O.admits P v))
   | _ =>
-    false))
+    false)
 
 def respects_has_type (O : Oracle) (P : Program) (env : Env) (x : Id) (v : Value) (tpe : Ty) (env2 : Env) (y : Id) (w : Value) (tpe2 : Ty) : Bool :=
   ((!((equiv_value v w) && (equiv_value (Value.ClosureV (List.cons (Param.Param x tpe) List.nil) Expr.UnitLiteral env) (Value.ClosureV (List.cons (Param.Param y tpe2) List.nil) Expr.UnitLiteral env2)))) || (decide ((O.has_type P env v tpe) = (O.has_type P env2 w tpe2))))
@@ -7315,7 +6196,7 @@ def call_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
       (match (lookup_fun fs f) with
       | Result.Ok fd =>
         (match fd with
-        | (FunDef.FunDef _ tparams params _ _ body) =>
+        | (FunDef.FunDef _ tparams params body) =>
           (match (bind_all params vs) with
           | Result.Ok bs =>
             (eval_with O qa P guarded (fuel - (1 : Int)) (Env.Env (bind_types tparams tps tenv) bs) body)
@@ -8110,11 +6991,14 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Ok s =>
       (match (eval_with O qa P guarded fuel env elem) with
       | Result.Ok v =>
-        (match (set_insert O P fuel (set_elems s) v) with
-        | Result.Ok ys =>
-          (Result.Ok (set_with s ys))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
+        (if _h : (set_op s) = true then
+          (Result.Ok (Value.SetOpV (set_base s) BagOp.UnionOp s (Value.SetV (set_base s) (List.cons v List.nil))))
+        else
+          (match (set_insert O P fuel (set_elems s) v) with
+          | Result.Ok ys =>
+            (Result.Ok (set_with s ys))
+          | Result.Stuck => Result.Stuck
+          | Result.OutOfFuel => Result.OutOfFuel))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -8124,11 +7008,14 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Ok v =>
       (match (eval_set_with O qa P guarded fuel env set) with
       | Result.Ok s =>
-        (match (O.set_contains P fuel (set_elems s) v) with
-        | Result.Ok in_ =>
-          (Result.Ok (Value.BoolV in_))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
+        (if _h : (set_op s) = true then
+          Result.Stuck
+        else
+          (match (O.set_contains P fuel (set_elems s) v) with
+          | Result.Ok in_ =>
+            (Result.Ok (Value.BoolV in_))
+          | Result.Stuck => Result.Stuck
+          | Result.OutOfFuel => Result.OutOfFuel))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -8138,11 +7025,14 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Ok s =>
       (match (eval_set_with O qa P guarded fuel env rhs) with
       | Result.Ok u =>
-        (match (O.subset P fuel (set_elems s) (set_elems u)) with
-        | Result.Ok sub =>
-          (Result.Ok (Value.BoolV sub))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
+        (if _h : ((set_op s) = true) ∨ ((set_op u) = true) then
+          Result.Stuck
+        else
+          (match (O.subset P fuel (set_elems s) (set_elems u)) with
+          | Result.Ok sub =>
+            (Result.Ok (Value.BoolV sub))
+          | Result.Stuck => Result.Stuck
+          | Result.OutOfFuel => Result.OutOfFuel))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -8152,11 +7042,14 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Ok s =>
       (match (eval_set_with O qa P guarded fuel env rhs) with
       | Result.Ok u =>
-        (match (set_filter O P fuel (set_elems s) (set_elems u) true) with
-        | Result.Ok zs =>
-          (Result.Ok (set_with s zs))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
+        (if _h : (((set_op s) = true) ∨ ((set_op u) = true)) ∨ (((any_closure (set_elems s)) = true) ∨ ((any_closure (set_elems u)) = true)) then
+          (Result.Ok (Value.SetOpV (set_base s) BagOp.IntersectionOp s u))
+        else
+          (match (set_filter O P fuel (set_elems s) (set_elems u) true) with
+          | Result.Ok zs =>
+            (Result.Ok (set_with s zs))
+          | Result.Stuck => Result.Stuck
+          | Result.OutOfFuel => Result.OutOfFuel))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -8166,11 +7059,14 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Ok s =>
       (match (eval_set_with O qa P guarded fuel env rhs) with
       | Result.Ok u =>
-        (match (set_insert_all O P fuel (set_elems s) (set_elems u)) with
-        | Result.Ok zs =>
-          (Result.Ok (set_with s zs))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
+        (if _h : ((set_op s) = true) ∨ ((set_op u) = true) then
+          (Result.Ok (Value.SetOpV (set_base s) BagOp.UnionOp s u))
+        else
+          (match (set_insert_all O P fuel (set_elems s) (set_elems u)) with
+          | Result.Ok zs =>
+            (Result.Ok (set_with s zs))
+          | Result.Stuck => Result.Stuck
+          | Result.OutOfFuel => Result.OutOfFuel))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -8180,11 +7076,14 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Ok s =>
       (match (eval_set_with O qa P guarded fuel env rhs) with
       | Result.Ok u =>
-        (match (set_filter O P fuel (set_elems s) (set_elems u) false) with
-        | Result.Ok zs =>
-          (Result.Ok (set_with s zs))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
+        (if _h : (((set_op s) = true) ∨ ((set_op u) = true)) ∨ (((any_closure (set_elems s)) = true) ∨ ((any_closure (set_elems u)) = true)) then
+          (Result.Ok (Value.SetOpV (set_base s) BagOp.DifferenceOp s u))
+        else
+          (match (set_filter O P fuel (set_elems s) (set_elems u) false) with
+          | Result.Ok zs =>
+            (Result.Ok (set_with s zs))
+          | Result.Stuck => Result.Stuck
+          | Result.OutOfFuel => Result.OutOfFuel))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -8759,6 +7658,8 @@ def eval_set_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded :
     (match v with
     | (Value.SetV _ _) =>
       (Result.Ok v)
+    | (Value.SetOpV _ _ _ _) =>
+      (Result.Ok v)
     | _ =>
       Result.Stuck)
   | Result.Stuck => Result.Stuck
@@ -9107,6 +8008,122 @@ def ext_subset_with (O : Oracle) (qa : Question → Bool) (P : Program) (xs : Li
   | (List.cons x rest) =>
     ((ext_member_with O qa P ys x) && (ext_subset_with O qa P rest ys)))
 
+def member_holds_with (O : Oracle) (qa : Question → Bool) (P : Program) (s : Value) (v : Value) : Bool :=
+  (qa (Question.prop_holds P (member_env v s) (Expr.ExtElementOfSet (Expr.Variable "elem") (Expr.Variable "set"))))
+
+def member_fails_with (O : Oracle) (qa : Question → Bool) (P : Program) (s : Value) (v : Value) : Bool :=
+  (qa (Question.prop_fails P (member_env v s) (Expr.ExtElementOfSet (Expr.Variable "elem") (Expr.Variable "set"))))
+
+def ext_member_set_with (O : Oracle) (qa : Question → Bool) (P : Program) (s : Value) (v : Value) : Bool :=
+  (match s with
+  | (Value.SetV _ xs) =>
+    (ext_member_with O qa P xs v)
+  | (Value.SetOpV _ op l r) =>
+    (match op with
+    | BagOp.IntersectionOp =>
+      ((ext_member_set_with O qa P l v) && (ext_member_set_with O qa P r v))
+    | BagOp.UnionOp =>
+      ((ext_member_set_with O qa P l v) || (ext_member_set_with O qa P r v))
+    | BagOp.DifferenceOp =>
+      ((ext_member_set_with O qa P l v) && (member_fails_with O qa P r v)))
+  | _ =>
+    false)
+
+def ext_nonmember_set_with (O : Oracle) (qa : Question → Bool) (P : Program) (s : Value) (v : Value) : Bool :=
+  (match s with
+  | (Value.SetV _ xs) =>
+    (!(ext_member_with O qa P xs v))
+  | (Value.SetOpV _ op l r) =>
+    (match op with
+    | BagOp.IntersectionOp =>
+      ((ext_nonmember_set_with O qa P l v) || (ext_nonmember_set_with O qa P r v))
+    | BagOp.UnionOp =>
+      ((ext_nonmember_set_with O qa P l v) && (ext_nonmember_set_with O qa P r v))
+    | BagOp.DifferenceOp =>
+      ((ext_nonmember_set_with O qa P l v) || (member_holds_with O qa P r v)))
+  | _ =>
+    true)
+
+def members_in_with (O : Oracle) (qa : Question → Bool) (P : Program) (xs : List Value) (t : Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    true
+  | (List.cons x rest) =>
+    ((ext_member_set_with O qa P t x) && (members_in_with O qa P rest t)))
+
+def all_in_with (O : Oracle) (qa : Question → Bool) (P : Program) (xs : List Value) (s : Value) (t : Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    true
+  | (List.cons x rest) =>
+    (((member_fails_with O qa P s x) || (ext_member_set_with O qa P t x)) && (all_in_with O qa P rest s t)))
+
+def cands_in_with (O : Oracle) (qa : Question → Bool) (P : Program) (c : Value) (s : Value) (t : Value) : Bool :=
+  (match c with
+  | (Value.SetV _ xs) =>
+    (all_in_with O qa P xs s t)
+  | (Value.SetOpV _ op l r) =>
+    (match op with
+    | BagOp.UnionOp =>
+      ((cands_in_with O qa P l s t) && (cands_in_with O qa P r s t))
+    | _ =>
+      (cands_in_with O qa P l s t))
+  | _ =>
+    true)
+
+def ext_subset_set_with (O : Oracle) (qa : Question → Bool) (P : Program) (s : Value) (t : Value) : Bool :=
+  (match s with
+  | (Value.SetV _ xs) =>
+    (members_in_with O qa P xs t)
+  | _ =>
+    (cands_in_with O qa P s s t))
+
+def members_out_with (O : Oracle) (qa : Question → Bool) (P : Program) (xs : List Value) (t : Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    false
+  | (List.cons x rest) =>
+    ((ext_nonmember_set_with O qa P t x) || (members_out_with O qa P rest t)))
+
+def some_out_with (O : Oracle) (qa : Question → Bool) (P : Program) (xs : List Value) (s : Value) (t : Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    false
+  | (List.cons x rest) =>
+    (((member_holds_with O qa P s x) && (ext_nonmember_set_with O qa P t x)) || (some_out_with O qa P rest s t)))
+
+def cands_out_with (O : Oracle) (qa : Question → Bool) (P : Program) (c : Value) (s : Value) (t : Value) : Bool :=
+  (match c with
+  | (Value.SetV _ xs) =>
+    (some_out_with O qa P xs s t)
+  | (Value.SetOpV _ op l r) =>
+    (match op with
+    | BagOp.UnionOp =>
+      ((cands_out_with O qa P l s t) || (cands_out_with O qa P r s t))
+    | _ =>
+      (cands_out_with O qa P l s t))
+  | _ =>
+    false)
+
+def ext_nonsubset_set_with (O : Oracle) (qa : Question → Bool) (P : Program) (s : Value) (t : Value) : Bool :=
+  (match s with
+  | (Value.SetV _ xs) =>
+    (members_out_with O qa P xs t)
+  | _ =>
+    (cands_out_with O qa P s s t))
+
+def prop_ext_equal_with (O : Oracle) (qa : Question → Bool) (P : Program) (a : Value) (b : Value) : Bool :=
+  (if _h : (((is_set a) = true) ∧ ((is_set b) = true)) ∧ (((set_op a) = true) ∨ ((set_op b) = true)) then
+    ((ext_subset_set_with O qa P a b) && (ext_subset_set_with O qa P b a))
+  else
+    (qa (Question.ext_equal P a b)))
+
+def prop_ext_unequal_with (O : Oracle) (qa : Question → Bool) (P : Program) (a : Value) (b : Value) : Bool :=
+  (if _h : (((is_set a) = true) ∧ ((is_set b) = true)) ∧ (((set_op a) = true) ∨ ((set_op b) = true)) then
+    ((ext_nonsubset_set_with O qa P a b) || (ext_nonsubset_set_with O qa P b a))
+  else
+    (!(qa (Question.ext_equal P a b))))
+
 def respects_assumption_with (O : Oracle) (qa : Question → Bool) (P : Program) (env : Env) (p : Expr) (env2 : Env) (q : Expr) : Bool :=
   ((!(equiv_value (Value.PropV p env) (Value.PropV q env2))) || ((decide ((qa (Question.assumption_holds P env p)) = (qa (Question.assumption_holds P env2 q)))) && (decide ((qa (Question.assumption_fails P env p)) = (qa (Question.assumption_fails P env2 q))))))
 
@@ -9202,6 +8219,8 @@ def Oracle.rhs_has_type (O : Oracle) (qa : Question → Bool) (P : Program) (env
     (match v with
     | (Value.SetV base xs) =>
       ((decide ((erase base) = (erase (O.resolve (env_types env) u)))) && ((qa (Question.all_have_type P env xs u)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true))))
+    | (Value.SetOpV base _ l r) =>
+      ((decide ((erase base) = (erase (O.resolve (env_types env) u)))) && (((set_has_closure l) || (set_has_closure r)) && (qa (Question.all_have_type P env (List.cons l (List.cons r List.nil)) (Ty.SetType u)))))
     | _ =>
       false)
   | (Ty.BagType u) =>
@@ -9219,7 +8238,7 @@ def Oracle.rhs_has_type (O : Oracle) (qa : Question → Bool) (P : Program) (env
   | (Ty.FunctionType from_ to) =>
     (match v with
     | (Value.ClosureV params _ cenv) =>
-      (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_type P env v from_ to))) && ((qa (Question.function_terminates P env v from_)) && (admitted O P (O.resolve (env_types env) t) v)))
+      ((admissible O P v) && (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_type P env v from_ to))) && (qa (Question.function_terminates P env v from_))))
     | _ =>
       false)
   | (Ty.ADTType s args) =>
@@ -9255,7 +8274,7 @@ def Oracle.rhs_has_type (O : Oracle) (qa : Question → Bool) (P : Program) (env
   | (Ty.PiType ps to) =>
     (match v with
     | (Value.ClosureV params _ cenv) =>
-      (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.pi_has_type P env v ps to))) && ((qa (Question.pi_terminates P env v ps)) && (admitted O P (O.resolve (env_types env) t) v)))
+      ((admissible O P v) && (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.pi_has_type P env v ps to))) && (qa (Question.pi_terminates P env v ps))))
     | _ =>
       false)
   | (Ty.SigmaType ps to) =>
@@ -9319,6 +8338,8 @@ def Oracle.rhs_has_shape (O : Oracle) (qa : Question → Bool) (P : Program) (en
     (match v with
     | (Value.SetV _ xs) =>
       ((qa (Question.all_have_shape P env xs u)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true)))
+    | (Value.SetOpV _ _ l r) =>
+      (qa (Question.all_have_shape P env (List.cons l (List.cons r List.nil)) (Ty.SetType u)))
     | _ =>
       false)
   | (Ty.BagType u) =>
@@ -9336,7 +8357,7 @@ def Oracle.rhs_has_shape (O : Oracle) (qa : Question → Bool) (P : Program) (en
   | (Ty.FunctionType from_ to) =>
     (match v with
     | (Value.ClosureV params _ cenv) =>
-      ((admitted O P (O.resolve (env_types env) t) v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_shape P env v from_ to))))
+      ((admissible O P v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_shape P env v from_ to))))
     | _ =>
       false)
   | (Ty.ADTType s args) =>
@@ -9368,13 +8389,13 @@ def Oracle.rhs_has_shape (O : Oracle) (qa : Question → Bool) (P : Program) (en
   | (Ty.PiType ps to) =>
     (match v with
     | (Value.ClosureV params _ cenv) =>
-      ((admitted O P (O.resolve (env_types env) t) v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.function_has_shape P (Env.Env List.nil (env_vars env)) v (erase_params (O.resolve_params (env_types env) ps)) (erase (O.resolve (env_types env) to))))))
+      ((admissible O P v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.function_has_shape P env v (ground_params (O.resolve_params (env_types env) ps)) (ground (O.resolve (env_types env) to))))))
     | _ =>
       false)
   | (Ty.SigmaType ps to) =>
     (match v with
     | (Value.TupleV vs) =>
-      (qa (Question.have_shapes P (Env.Env List.nil (env_vars env)) vs (append_types (erase_params (O.resolve_params (env_types env) ps)) (List.cons (erase (O.resolve (env_types env) to)) List.nil))))
+      (qa (Question.have_shapes P env vs (append_types (ground_params (O.resolve_params (env_types env) ps)) (List.cons (ground (O.resolve (env_types env) to)) List.nil))))
     | _ =>
       false)
   | (Ty.ArrayType base) =>
@@ -9434,6 +8455,8 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
       (match v with
       | (Value.SetV base xs) =>
         ((decide ((erase base) = (erase (O.resolve (env_types env) u)))) && ((qa (Question.all_have_type P env xs u)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true))))
+      | (Value.SetOpV base _ l r) =>
+        ((decide ((erase base) = (erase (O.resolve (env_types env) u)))) && (((set_has_closure l) || (set_has_closure r)) && (qa (Question.all_have_type P env (List.cons l (List.cons r List.nil)) (Ty.SetType u)))))
       | _ =>
         false)
     | (Ty.BagType u) =>
@@ -9451,7 +8474,7 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Ty.FunctionType from_ to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_type P env v from_ to))) && ((qa (Question.function_terminates P env v from_)) && (admitted O P (O.resolve (env_types env) t) v)))
+        ((admissible O P v) && (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_type P env v from_ to))) && (qa (Question.function_terminates P env v from_))))
       | _ =>
         false)
     | (Ty.ADTType s args) =>
@@ -9487,7 +8510,7 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Ty.PiType ps to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.pi_has_type P env v ps to))) && ((qa (Question.pi_terminates P env v ps)) && (admitted O P (O.resolve (env_types env) t) v)))
+        ((admissible O P v) && (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.pi_has_type P env v ps to))) && (qa (Question.pi_terminates P env v ps))))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>
@@ -9507,9 +8530,9 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
   | Question.invariant_holds P f args tenv v =>
     (decide (∃ (fuel : Int) (r : Value), ((decide ((call_with O qa P true fuel f args tenv (List.cons v List.nil)) = (Result.Ok r))) && (value_holds_with O qa P r)) = true))
   | Question.function_has_type P env f from_ to =>
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply_with O qa P true fuel f vs) = (Result.Ok r)))) || (((!(qa (Question.have_shapes P (Env.Env List.nil (env_vars env)) vs (erase_all (O.resolve_all (env_types env) from_))))) || (qa (Question.has_shape P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to))))) && (((!(qa (Question.have_types P (Env.Env List.nil (env_vars env)) vs (erase_all (O.resolve_all (env_types env) from_))))) || (qa (Question.has_type P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to))))) && ((!(qa (Question.have_types P env vs from_))) || (qa (Question.has_type P env r to)))))) = true))
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply_with O qa P true fuel f vs) = (Result.Ok r)))) || (((!(qa (Question.have_shapes P env vs (ground_all (O.resolve_all (env_types env) from_))))) || (qa (Question.has_shape P env r (ground (O.resolve (env_types env) to))))) && (((!(qa (Question.have_types P env vs (ground_all (O.resolve_all (env_types env) from_))))) || (qa (Question.has_type P env r (ground (O.resolve (env_types env) to))))) && ((!(qa (Question.have_types P env vs from_))) || (qa (Question.has_type P env r to)))))) = true))
   | Question.pi_has_type P env f ps to =>
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), ((!((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply_with O qa P true fuel f vs) = (Result.Ok r))))) || (((!(qa (Question.have_shapes P (Env.Env List.nil (env_vars env)) vs (erase_params (O.resolve_params (env_types env) ps))))) || (qa (Question.has_shape P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to))))) && (((!(qa (Question.have_types P (Env.Env List.nil (env_vars env)) vs (erase_params (O.resolve_params (env_types env) ps))))) || (qa (Question.has_type P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to))))) && ((!(qa (Question.params_have_types P env vs ps))) || (qa (Question.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r to)))))) = true))
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), ((!((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply_with O qa P true fuel f vs) = (Result.Ok r))))) || (((!(qa (Question.have_shapes P env vs (ground_params (O.resolve_params (env_types env) ps))))) || (qa (Question.has_shape P env r (ground (O.resolve (env_types env) to))))) && (((!(qa (Question.have_types P env vs (ground_params (O.resolve_params (env_types env) ps))))) || (qa (Question.has_type P env r (ground (O.resolve (env_types env) to))))) && ((!(qa (Question.params_have_types P env vs ps))) || (qa (Question.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r to)))))) = true))
   | Question.function_terminates P env f from_ =>
     (match P with
     | (Program.Program _ _ _ _ _ FunctionTypes.PartialFunctions) =>
@@ -9622,6 +8645,8 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
       (match v with
       | (Value.SetV _ xs) =>
         ((qa (Question.all_have_shape P env xs u)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true)))
+      | (Value.SetOpV _ _ l r) =>
+        (qa (Question.all_have_shape P env (List.cons l (List.cons r List.nil)) (Ty.SetType u)))
       | _ =>
         false)
     | (Ty.BagType u) =>
@@ -9639,7 +8664,7 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Ty.FunctionType from_ to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        ((admitted O P (O.resolve (env_types env) t) v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_shape P env v from_ to))))
+        ((admissible O P v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_shape P env v from_ to))))
       | _ =>
         false)
     | (Ty.ADTType s args) =>
@@ -9671,13 +8696,13 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Ty.PiType ps to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        ((admitted O P (O.resolve (env_types env) t) v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.function_has_shape P (Env.Env List.nil (env_vars env)) v (erase_params (O.resolve_params (env_types env) ps)) (erase (O.resolve (env_types env) to))))))
+        ((admissible O P v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.function_has_shape P env v (ground_params (O.resolve_params (env_types env) ps)) (ground (O.resolve (env_types env) to))))))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>
       (match v with
       | (Value.TupleV vs) =>
-        (qa (Question.have_shapes P (Env.Env List.nil (env_vars env)) vs (append_types (erase_params (O.resolve_params (env_types env) ps)) (List.cons (erase (O.resolve (env_types env) to)) List.nil))))
+        (qa (Question.have_shapes P env vs (append_types (ground_params (O.resolve_params (env_types env) ps)) (List.cons (ground (O.resolve (env_types env) to)) List.nil))))
       | _ =>
         false)
     | (Ty.ArrayType base) =>
@@ -9752,11 +8777,11 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Expr.PropIf c a b) =>
       (((qa (Question.holds P cenv c)) && (qa (Question.holds P cenv a))) || ((qa (Question.fails P cenv c)) && (qa (Question.holds P cenv b))))
     | (Expr.ExtEquals l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval_with O qa P true fuel cenv l) = (Result.Ok a))) && (decide ((eval_with O qa P true fuel cenv r) = (Result.Ok b)))) && (qa (Question.ext_equal P a b))) = true))
+      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval_with O qa P true fuel cenv l) = (Result.Ok a))) && (decide ((eval_with O qa P true fuel cenv r) = (Result.Ok b)))) && (prop_ext_equal_with O qa P a b)) = true))
     | (Expr.ExtElementOfSet l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (base : Ty) (xs : List Value), (((decide ((eval_with O qa P true fuel cenv l) = (Result.Ok a))) && (decide ((eval_with O qa P true fuel cenv r) = (Result.Ok (Value.SetV base xs))))) && (ext_member_with O qa P xs a)) = true))
+      (decide (∃ (fuel : Int) (a : Value) (s : Value), (((decide ((eval_with O qa P true fuel cenv l) = (Result.Ok a))) && (decide ((eval_with O qa P true fuel cenv r) = (Result.Ok s)))) && ((is_set s) && (ext_member_set_with O qa P s a))) = true))
     | (Expr.ExtSubsetOf l r) =>
-      (decide (∃ (fuel : Int) (b1 : Ty) (xs : List Value) (b2 : Ty) (ys : List Value), (((decide ((eval_with O qa P true fuel cenv l) = (Result.Ok (Value.SetV b1 xs)))) && (decide ((eval_with O qa P true fuel cenv r) = (Result.Ok (Value.SetV b2 ys))))) && (ext_subset_with O qa P xs ys)) = true))
+      (decide (∃ (fuel : Int) (s : Value) (u : Value), (((decide ((eval_with O qa P true fuel cenv l) = (Result.Ok s))) && (decide ((eval_with O qa P true fuel cenv r) = (Result.Ok u)))) && (((is_set s) && (is_set u)) && (ext_subset_set_with O qa P s u))) = true))
     | _ =>
       false))
   | Question.prop_fails P env t =>
@@ -9783,11 +8808,11 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Expr.PropIf c a b) =>
       (((qa (Question.holds P cenv c)) && (qa (Question.fails P cenv a))) || ((qa (Question.fails P cenv c)) && (qa (Question.fails P cenv b))))
     | (Expr.ExtEquals l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval_with O qa P true fuel cenv l) = (Result.Ok a))) && (decide ((eval_with O qa P true fuel cenv r) = (Result.Ok b)))) && (!(qa (Question.ext_equal P a b)))) = true))
+      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval_with O qa P true fuel cenv l) = (Result.Ok a))) && (decide ((eval_with O qa P true fuel cenv r) = (Result.Ok b)))) && (prop_ext_unequal_with O qa P a b)) = true))
     | (Expr.ExtElementOfSet l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (base : Ty) (xs : List Value), (((decide ((eval_with O qa P true fuel cenv l) = (Result.Ok a))) && (decide ((eval_with O qa P true fuel cenv r) = (Result.Ok (Value.SetV base xs))))) && (!(ext_member_with O qa P xs a))) = true))
+      (decide (∃ (fuel : Int) (a : Value) (s : Value), (((decide ((eval_with O qa P true fuel cenv l) = (Result.Ok a))) && (decide ((eval_with O qa P true fuel cenv r) = (Result.Ok s)))) && ((is_set s) && (ext_nonmember_set_with O qa P s a))) = true))
     | (Expr.ExtSubsetOf l r) =>
-      (decide (∃ (fuel : Int) (b1 : Ty) (xs : List Value) (b2 : Ty) (ys : List Value), (((decide ((eval_with O qa P true fuel cenv l) = (Result.Ok (Value.SetV b1 xs)))) && (decide ((eval_with O qa P true fuel cenv r) = (Result.Ok (Value.SetV b2 ys))))) && (!(ext_subset_with O qa P xs ys))) = true))
+      (decide (∃ (fuel : Int) (s : Value) (u : Value), (((decide ((eval_with O qa P true fuel cenv l) = (Result.Ok s))) && (decide ((eval_with O qa P true fuel cenv r) = (Result.Ok u)))) && (((is_set s) && (is_set u)) && (ext_nonsubset_set_with O qa P s u))) = true))
     | _ =>
       false))
   | Question.fails P env prop =>
@@ -9816,6 +8841,12 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
       (match b with
       | (Value.SetV _ ys) =>
         ((ext_subset_with O qa P xs ys) && (ext_subset_with O qa P ys xs))
+      | _ =>
+        false)
+    | (Value.SetOpV _ op l r) =>
+      (match b with
+      | (Value.SetOpV _ op2 l2 r2) =>
+        ((decide (op = op2)) && ((qa (Question.ext_equal P l l2)) && (qa (Question.ext_equal P r r2))))
       | _ =>
         false)
     | (Value.ADTV c _ xs) =>
@@ -9964,6 +8995,8 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
         | Result.OutOfFuel => Result.OutOfFuel)
       | _ =>
         Result.Stuck)
+    | (Value.SetOpV _ _ _ _) =>
+      Result.Stuck
     | (Value.BagV _ xs) =>
       (match b with
       | (Value.BagV _ ys) =>
@@ -10248,6 +9281,8 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
       (match v with
       | (Value.SetV base xs) =>
         ((decide ((erase base) = (erase (O.resolve (env_types env) u)))) && ((O.all_have_type P env xs u) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true))))
+      | (Value.SetOpV base _ l r) =>
+        ((decide ((erase base) = (erase (O.resolve (env_types env) u)))) && (((set_has_closure l) || (set_has_closure r)) && (O.all_have_type P env (List.cons l (List.cons r List.nil)) (Ty.SetType u))))
       | _ =>
         false)
     | (Ty.BagType u) =>
@@ -10265,7 +9300,7 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     | (Ty.FunctionType from_ to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (O.function_has_type P env v from_ to)) && ((O.function_terminates P env v from_) && (admitted O P (O.resolve (env_types env) t) v)))
+        ((admissible O P v) && (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (O.function_has_type P env v from_ to)) && (O.function_terminates P env v from_)))
       | _ =>
         false)
     | (Ty.ADTType s args) =>
@@ -10301,7 +9336,7 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     | (Ty.PiType ps to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (O.pi_has_type P env v ps to)) && ((O.pi_terminates P env v ps) && (admitted O P (O.resolve (env_types env) t) v)))
+        ((admissible O P v) && (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (O.pi_has_type P env v ps to)) && (O.pi_terminates P env v ps)))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>
@@ -10324,10 +9359,10 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     (decide (∃ (fuel : Int) (r : Value), ((decide ((call O P true fuel f args tenv (List.cons v List.nil)) = (Result.Ok r))) && (value_holds O P r)) = true))
     )
   function_has_type : ∀ (P : Program) (env : Env) (f : Value) (from_ : List Ty) (to : Ty), W (Question.function_has_type P env f from_ to) → O.function_has_type P env f from_ to = (
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply O P true fuel f vs) = (Result.Ok r)))) || (((!(O.have_shapes P (Env.Env List.nil (env_vars env)) vs (erase_all (O.resolve_all (env_types env) from_)))) || (O.has_shape P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to)))) && (((!(O.have_types P (Env.Env List.nil (env_vars env)) vs (erase_all (O.resolve_all (env_types env) from_)))) || (O.has_type P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to)))) && ((!(O.have_types P env vs from_)) || (O.has_type P env r to))))) = true))
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply O P true fuel f vs) = (Result.Ok r)))) || (((!(O.have_shapes P env vs (ground_all (O.resolve_all (env_types env) from_)))) || (O.has_shape P env r (ground (O.resolve (env_types env) to)))) && (((!(O.have_types P env vs (ground_all (O.resolve_all (env_types env) from_)))) || (O.has_type P env r (ground (O.resolve (env_types env) to)))) && ((!(O.have_types P env vs from_)) || (O.has_type P env r to))))) = true))
     )
   pi_has_type : ∀ (P : Program) (env : Env) (f : Value) (ps : List Param) (to : Ty), W (Question.pi_has_type P env f ps to) → O.pi_has_type P env f ps to = (
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), ((!((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply O P true fuel f vs) = (Result.Ok r))))) || (((!(O.have_shapes P (Env.Env List.nil (env_vars env)) vs (erase_params (O.resolve_params (env_types env) ps)))) || (O.has_shape P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to)))) && (((!(O.have_types P (Env.Env List.nil (env_vars env)) vs (erase_params (O.resolve_params (env_types env) ps)))) || (O.has_type P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to)))) && ((!(O.params_have_types P env vs ps)) || (O.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r to))))) = true))
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), ((!((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply O P true fuel f vs) = (Result.Ok r))))) || (((!(O.have_shapes P env vs (ground_params (O.resolve_params (env_types env) ps)))) || (O.has_shape P env r (ground (O.resolve (env_types env) to)))) && (((!(O.have_types P env vs (ground_params (O.resolve_params (env_types env) ps)))) || (O.has_type P env r (ground (O.resolve (env_types env) to)))) && ((!(O.params_have_types P env vs ps)) || (O.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r to))))) = true))
     )
   function_terminates : ∀ (P : Program) (env : Env) (f : Value) (from_ : List Ty), W (Question.function_terminates P env f from_) → O.function_terminates P env f from_ = (
     (match P with
@@ -10449,6 +9484,8 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
       (match v with
       | (Value.SetV _ xs) =>
         ((O.all_have_shape P env xs u) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true)))
+      | (Value.SetOpV _ _ l r) =>
+        (O.all_have_shape P env (List.cons l (List.cons r List.nil)) (Ty.SetType u))
       | _ =>
         false)
     | (Ty.BagType u) =>
@@ -10466,7 +9503,7 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     | (Ty.FunctionType from_ to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        ((admitted O P (O.resolve (env_types env) t) v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (O.function_has_shape P env v from_ to)))
+        ((admissible O P v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (O.function_has_shape P env v from_ to)))
       | _ =>
         false)
     | (Ty.ADTType s args) =>
@@ -10498,13 +9535,13 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     | (Ty.PiType ps to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        ((admitted O P (O.resolve (env_types env) t) v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (O.function_has_shape P (Env.Env List.nil (env_vars env)) v (erase_params (O.resolve_params (env_types env) ps)) (erase (O.resolve (env_types env) to)))))
+        ((admissible O P v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (O.function_has_shape P env v (ground_params (O.resolve_params (env_types env) ps)) (ground (O.resolve (env_types env) to)))))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>
       (match v with
       | (Value.TupleV vs) =>
-        (O.have_shapes P (Env.Env List.nil (env_vars env)) vs (append_types (erase_params (O.resolve_params (env_types env) ps)) (List.cons (erase (O.resolve (env_types env) to)) List.nil)))
+        (O.have_shapes P env vs (append_types (ground_params (O.resolve_params (env_types env) ps)) (List.cons (ground (O.resolve (env_types env) to)) List.nil)))
       | _ =>
         false)
     | (Ty.ArrayType base) =>
@@ -10587,11 +9624,11 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     | (Expr.PropIf c a b) =>
       (((O.holds P cenv c) && (O.holds P cenv a)) || ((O.fails P cenv c) && (O.holds P cenv b)))
     | (Expr.ExtEquals l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval O P true fuel cenv l) = (Result.Ok a))) && (decide ((eval O P true fuel cenv r) = (Result.Ok b)))) && (O.ext_equal P a b)) = true))
+      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval O P true fuel cenv l) = (Result.Ok a))) && (decide ((eval O P true fuel cenv r) = (Result.Ok b)))) && (prop_ext_equal O P a b)) = true))
     | (Expr.ExtElementOfSet l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (base : Ty) (xs : List Value), (((decide ((eval O P true fuel cenv l) = (Result.Ok a))) && (decide ((eval O P true fuel cenv r) = (Result.Ok (Value.SetV base xs))))) && (ext_member O P xs a)) = true))
+      (decide (∃ (fuel : Int) (a : Value) (s : Value), (((decide ((eval O P true fuel cenv l) = (Result.Ok a))) && (decide ((eval O P true fuel cenv r) = (Result.Ok s)))) && ((is_set s) && (ext_member_set O P s a))) = true))
     | (Expr.ExtSubsetOf l r) =>
-      (decide (∃ (fuel : Int) (b1 : Ty) (xs : List Value) (b2 : Ty) (ys : List Value), (((decide ((eval O P true fuel cenv l) = (Result.Ok (Value.SetV b1 xs)))) && (decide ((eval O P true fuel cenv r) = (Result.Ok (Value.SetV b2 ys))))) && (ext_subset O P xs ys)) = true))
+      (decide (∃ (fuel : Int) (s : Value) (u : Value), (((decide ((eval O P true fuel cenv l) = (Result.Ok s))) && (decide ((eval O P true fuel cenv r) = (Result.Ok u)))) && (((is_set s) && (is_set u)) && (ext_subset_set O P s u))) = true))
     | _ =>
       false))
     )
@@ -10619,11 +9656,11 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     | (Expr.PropIf c a b) =>
       (((O.holds P cenv c) && (O.fails P cenv a)) || ((O.fails P cenv c) && (O.fails P cenv b)))
     | (Expr.ExtEquals l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval O P true fuel cenv l) = (Result.Ok a))) && (decide ((eval O P true fuel cenv r) = (Result.Ok b)))) && (!(O.ext_equal P a b))) = true))
+      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval O P true fuel cenv l) = (Result.Ok a))) && (decide ((eval O P true fuel cenv r) = (Result.Ok b)))) && (prop_ext_unequal O P a b)) = true))
     | (Expr.ExtElementOfSet l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (base : Ty) (xs : List Value), (((decide ((eval O P true fuel cenv l) = (Result.Ok a))) && (decide ((eval O P true fuel cenv r) = (Result.Ok (Value.SetV base xs))))) && (!(ext_member O P xs a))) = true))
+      (decide (∃ (fuel : Int) (a : Value) (s : Value), (((decide ((eval O P true fuel cenv l) = (Result.Ok a))) && (decide ((eval O P true fuel cenv r) = (Result.Ok s)))) && ((is_set s) && (ext_nonmember_set O P s a))) = true))
     | (Expr.ExtSubsetOf l r) =>
-      (decide (∃ (fuel : Int) (b1 : Ty) (xs : List Value) (b2 : Ty) (ys : List Value), (((decide ((eval O P true fuel cenv l) = (Result.Ok (Value.SetV b1 xs)))) && (decide ((eval O P true fuel cenv r) = (Result.Ok (Value.SetV b2 ys))))) && (!(ext_subset O P xs ys))) = true))
+      (decide (∃ (fuel : Int) (s : Value) (u : Value), (((decide ((eval O P true fuel cenv l) = (Result.Ok s))) && (decide ((eval O P true fuel cenv r) = (Result.Ok u)))) && (((is_set s) && (is_set u)) && (ext_nonsubset_set O P s u))) = true))
     | _ =>
       false))
     )
@@ -10656,6 +9693,12 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
         ((ext_subset O P xs ys) && (ext_subset O P ys xs))
       | _ =>
         false)
+    | (Value.SetOpV _ op l r) =>
+      (match b with
+      | (Value.SetOpV _ op2 l2 r2) =>
+        ((decide (op = op2)) && ((O.ext_equal P l l2) && (O.ext_equal P r r2)))
+      | _ =>
+        false)
     | (Value.ADTV c _ xs) =>
       (match (sort_equality P c) with
       | (Option.some _) =>
@@ -10684,7 +9727,7 @@ structure Oracle.Respects (O : Oracle) : Prop where
   resolve : ∀ (tys1 : List TypeBinding) (t : Ty) (tys2 : List TypeBinding) (u : Ty), respects_resolve O tys1 t tys2 u = true
   resolve_all : ∀ (tys1 : List TypeBinding) (ts : List Ty) (tys2 : List TypeBinding) (us : List Ty), respects_resolve_all O tys1 ts tys2 us = true
   assumption : ∀ (P : Program) (env : Env) (p : Expr) (env2 : Env) (q : Expr), respects_assumption O P env p env2 q = true
-  admits : ∀ (P : Program) (t : Ty) (v : Value) (w : Value), respects_admits O P t v w = true
+  admits : ∀ (P : Program) (v : Value) (w : Value), respects_admits O P v w = true
   has_type : ∀ (P : Program) (env : Env) (x : Id) (v : Value) (tpe : Ty) (env2 : Env) (y : Id) (w : Value) (tpe2 : Ty), respects_has_type O P env x v tpe env2 y w tpe2 = true
 
 end

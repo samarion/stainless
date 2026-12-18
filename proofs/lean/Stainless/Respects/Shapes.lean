@@ -45,6 +45,9 @@ theorem sim_has_shape_shape (hO : O.Sound) (hV : RespectsValues O) {P : Program}
     case set =>
       intro _ _ xs ys _ hxs; simp only [Oracle.rhsWith]
       exact Imp.and (Hpos H ⟨rfl, hxs, rho, _, hg⟩) (imp_distinct hV hxs)
+    case setop =>
+      intro _ _ _ _ _ _ _ _ hl hr; simp only [Oracle.rhsWith]
+      exact Hpos H ⟨rfl, evs_pair hl hr, rho, _, by unfold pair_type; simpa [bound, pair_shape] using hg⟩
     all_goals other_shapes
   case BagType a =>
     unfold pair_shape at hg; split at hg <;> try cases hg
