@@ -155,6 +155,103 @@ theorem ext_member_with_answer_eq : ext_member_with O O.answer = ext_member O :=
 theorem ext_subset_with_answer_eq : ext_subset_with O O.answer = ext_subset O := by
   funext; simp
 
+@[simp] theorem member_holds_with_answer (P : Program) (s v : Value) :
+    member_holds_with O O.answer P s v = member_holds O P s v := rfl
+
+@[simp] theorem member_fails_with_answer (P : Program) (s v : Value) :
+    member_fails_with O O.answer P s v = member_fails O P s v := rfl
+
+@[simp] theorem ext_member_set_with_answer (P : Program) (v : Value) (s : Value) :
+    ext_member_set_with O O.answer P s v = ext_member_set O P s v := by
+  cases s with
+  | SetOpV _ op l r =>
+    have ihl := ext_member_set_with_answer P v l
+    have ihr := ext_member_set_with_answer P v r
+    cases op <;> simp only [ext_member_set_with, ext_member_set, ihl, ihr, member_fails_with_answer]
+  | SetV _ xs => simp only [ext_member_set_with, ext_member_set, ext_member_with_answer]
+  | _ => rfl
+
+@[simp] theorem ext_nonmember_set_with_answer (P : Program) (v : Value) (s : Value) :
+    ext_nonmember_set_with O O.answer P s v = ext_nonmember_set O P s v := by
+  cases s with
+  | SetOpV _ op l r =>
+    have ihl := ext_nonmember_set_with_answer P v l
+    have ihr := ext_nonmember_set_with_answer P v r
+    cases op <;> simp only [ext_nonmember_set_with, ext_nonmember_set, ihl, ihr,
+      member_holds_with_answer]
+  | SetV _ xs => simp only [ext_nonmember_set_with, ext_nonmember_set, ext_member_with_answer]
+  | _ => rfl
+
+@[simp] theorem all_in_with_answer (P : Program) (xs : List Value) (s t : Value) :
+    all_in_with O O.answer P xs s t = all_in O P xs s t := by
+  induction xs with
+  | nil => rfl
+  | cons x rest ih =>
+    simp only [all_in_with, all_in, ih, ext_member_set_with_answer, member_fails_with_answer]
+
+@[simp] theorem some_out_with_answer (P : Program) (xs : List Value) (s t : Value) :
+    some_out_with O O.answer P xs s t = some_out O P xs s t := by
+  induction xs with
+  | nil => rfl
+  | cons x rest ih =>
+    simp only [some_out_with, some_out, ih, ext_nonmember_set_with_answer,
+      member_holds_with_answer]
+
+@[simp] theorem cands_in_with_answer (P : Program) (s t : Value) (c : Value) :
+    cands_in_with O O.answer P c s t = cands_in O P c s t := by
+  cases c with
+  | SetOpV _ op l r =>
+    have ihl := cands_in_with_answer P s t l
+    have ihr := cands_in_with_answer P s t r
+    cases op <;> simp only [cands_in_with, cands_in, ihl, ihr]
+  | SetV _ xs => simp only [cands_in_with, cands_in, all_in_with_answer]
+  | _ => rfl
+
+@[simp] theorem cands_out_with_answer (P : Program) (s t : Value) (c : Value) :
+    cands_out_with O O.answer P c s t = cands_out O P c s t := by
+  cases c with
+  | SetOpV _ op l r =>
+    have ihl := cands_out_with_answer P s t l
+    have ihr := cands_out_with_answer P s t r
+    cases op <;> simp only [cands_out_with, cands_out, ihl, ihr]
+  | SetV _ xs => simp only [cands_out_with, cands_out, some_out_with_answer]
+  | _ => rfl
+
+@[simp] theorem members_in_with_answer (P : Program) (xs : List Value) (t : Value) :
+    members_in_with O O.answer P xs t = members_in O P xs t := by
+  induction xs with
+  | nil => rfl
+  | cons x rest ih => simp only [members_in_with, members_in, ih, ext_member_set_with_answer]
+
+@[simp] theorem members_out_with_answer (P : Program) (xs : List Value) (t : Value) :
+    members_out_with O O.answer P xs t = members_out O P xs t := by
+  induction xs with
+  | nil => rfl
+  | cons x rest ih =>
+    simp only [members_out_with, members_out, ih, ext_nonmember_set_with_answer]
+
+@[simp] theorem ext_subset_set_with_answer (P : Program) (s t : Value) :
+    ext_subset_set_with O O.answer P s t = ext_subset_set O P s t := by
+  cases s <;> simp only [ext_subset_set_with, ext_subset_set, members_in_with_answer,
+    cands_in_with_answer]
+
+@[simp] theorem ext_nonsubset_set_with_answer (P : Program) (s t : Value) :
+    ext_nonsubset_set_with O O.answer P s t = ext_nonsubset_set O P s t := by
+  cases s <;> simp only [ext_nonsubset_set_with, ext_nonsubset_set, members_out_with_answer,
+    cands_out_with_answer]
+
+theorem set_with_answer_eqs :
+    ext_member_set_with O O.answer = ext_member_set O ∧
+      ext_subset_set_with O O.answer = ext_subset_set O ∧
+      prop_ext_equal_with O O.answer = prop_ext_equal O ∧
+      ext_nonmember_set_with O O.answer = ext_nonmember_set O ∧
+      ext_nonsubset_set_with O O.answer = ext_nonsubset_set O ∧
+      prop_ext_unequal_with O O.answer = prop_ext_unequal O :=
+  ⟨by funext; simp, by funext; simp,
+    by funext; simp [prop_ext_equal_with, prop_ext_equal]; rfl,
+    by funext; simp, by funext; simp,
+    by funext; simp [prop_ext_unequal_with, prop_ext_unequal]; rfl⟩
+
 theorem with_answer_eqs :
     value_holds_with O O.answer = value_holds O ∧ all_hold_with O O.answer = all_hold O ∧
       some_holds_with O O.answer = some_holds O ∧ all_ext_equal_with O O.answer = all_ext_equal O :=
@@ -177,6 +274,12 @@ macro "answer_rhs" h:ident : tactic => `(tactic| (
   try rw [with_answer_eqs'.2.2] at $h:ident
   try rw [ext_member_with_answer_eq] at $h:ident
   try rw [ext_subset_with_answer_eq] at $h:ident
+  try rw [set_with_answer_eqs.1] at $h:ident
+  try rw [set_with_answer_eqs.2.1] at $h:ident
+  try rw [set_with_answer_eqs.2.2.1] at $h:ident
+  try rw [set_with_answer_eqs.2.2.2.1] at $h:ident
+  try rw [set_with_answer_eqs.2.2.2.2.1] at $h:ident
+  try rw [set_with_answer_eqs.2.2.2.2.2] at $h:ident
   try rw [eval_with_answer_eq] at $h:ident
   try rw [call_with_answer_eq] at $h:ident
   try rw [apply_with_answer_eq] at $h:ident))
@@ -187,7 +290,11 @@ macro "answer_eqs" : tactic => `(tactic| (
   (try rw [with_answer_eqs.2.2.1]); (try rw [with_answer_eqs.2.2.2])
   (try rw [with_answer_eqs'.1]); (try rw [with_answer_eqs'.2.1])
   (try rw [with_answer_eqs'.2.2]); (try rw [ext_member_with_answer_eq])
-  (try rw [ext_subset_with_answer_eq]); (try rw [eval_with_answer_eq])
+  (try rw [ext_subset_with_answer_eq]); (try rw [set_with_answer_eqs.1])
+  (try rw [set_with_answer_eqs.2.1]); (try rw [set_with_answer_eqs.2.2.1])
+  (try rw [set_with_answer_eqs.2.2.2.1]); (try rw [set_with_answer_eqs.2.2.2.2.1])
+  (try rw [set_with_answer_eqs.2.2.2.2.2])
+  (try rw [eval_with_answer_eq])
   (try rw [call_with_answer_eq]); (try rw [apply_with_answer_eq])))
 
 /-- A bound type parameter has the definition of the type it stands for. -/
@@ -322,7 +429,11 @@ theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
     (try rw [with_answer_eqs.2.2.1]) <;> (try rw [with_answer_eqs.2.2.2]) <;>
     (try rw [with_answer_eqs'.1]) <;> (try rw [with_answer_eqs'.2.1]) <;>
     (try rw [with_answer_eqs'.2.2]) <;> (try rw [ext_member_with_answer_eq]) <;>
-    (try rw [ext_subset_with_answer_eq]) <;> (try rw [eval_with_answer_eq]) <;>
+    (try rw [ext_subset_with_answer_eq]) <;> (try rw [set_with_answer_eqs.1]) <;>
+    (try rw [set_with_answer_eqs.2.1]) <;> (try rw [set_with_answer_eqs.2.2.1]) <;>
+    (try rw [set_with_answer_eqs.2.2.2.1]) <;> (try rw [set_with_answer_eqs.2.2.2.2.1]) <;>
+    (try rw [set_with_answer_eqs.2.2.2.2.2]) <;>
+    (try rw [eval_with_answer_eq]) <;>
     (try rw [call_with_answer_eq]) <;> (try rw [apply_with_answer_eq])
   all_goals first
     | exact hO.holds _ _ _ hq

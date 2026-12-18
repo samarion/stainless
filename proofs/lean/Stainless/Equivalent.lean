@@ -133,6 +133,7 @@ macro "eqv_auto" : tactic => `(tactic| repeat' (first
      case adt => intros; repeat' (first | exact trivial | split)
      case array => intros; repeat' (first | exact trivial | split)
      case prop => intros; repeat' (first | exact trivial | split)
+     case setop => intros; repeat' (first | exact trivial | split)
      intro _ _)
   | split))
 
@@ -332,38 +333,52 @@ theorem eval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
       eqv_pre
       rr_step (eqv_set ih_sub) with s' hs'
       rr_step ih_sub with w hw
-      rr_step (set_insert_rr hR (set_elems_ev hs') hw) with zs hz
-      exact set_with_ev hs' hz
+      rw [set_op_ev hs']
+      split
+      · exact ev_setop (set_base_ev hs') hs' (ev_set' (set_base_ev hs') (evs_single hw))
+      · rr_step (set_insert_rr hR (set_elems_ev hs') hw) with zs hz
+        exact set_with_ev hs' hz
     case ElementOfSet a b =>
       eqv_pre
       rr_step ih_sub with w hw
       rr_step (eqv_set ih_sub) with s' hs'
-      rw [set_contains_eq hR (set_elems_ev hs') hw]
+      rw [set_op_ev hs', set_contains_eq hR (set_elems_ev hs') hw]
       exact RR.refl_ev _
     case SubsetOf a b =>
       eqv_pre
       rr_step (eqv_set ih_sub) with s1 h1
       rr_step (eqv_set ih_sub) with s2 h2
-      rw [subset_eq hR (set_elems_ev h1) (set_elems_ev h2)]
+      rw [set_op_ev h1, set_op_ev h2, subset_eq hR (set_elems_ev h1) (set_elems_ev h2)]
       exact RR.refl_ev _
     case SetIntersection a b =>
       eqv_pre
       rr_step (eqv_set ih_sub) with s1 h1
       rr_step (eqv_set ih_sub) with s2 h2
-      rr_step (set_filter_rr hR _ (set_elems_ev h2) _ _ (set_elems_ev h1)) with zs hz
-      exact set_with_ev h1 hz
+      rw [set_op_ev h1, set_op_ev h2, any_closure_ev (set_elems_ev h1),
+        any_closure_ev (set_elems_ev h2)]
+      split
+      · exact ev_setop (set_base_ev h1) h1 h2
+      · rr_step (set_filter_rr hR _ (set_elems_ev h2) _ _ (set_elems_ev h1)) with zs hz
+        exact set_with_ev h1 hz
     case SetDifference a b =>
       eqv_pre
       rr_step (eqv_set ih_sub) with s1 h1
       rr_step (eqv_set ih_sub) with s2 h2
-      rr_step (set_filter_rr hR _ (set_elems_ev h2) _ _ (set_elems_ev h1)) with zs hz
-      exact set_with_ev h1 hz
+      rw [set_op_ev h1, set_op_ev h2, any_closure_ev (set_elems_ev h1),
+        any_closure_ev (set_elems_ev h2)]
+      split
+      · exact ev_setop (set_base_ev h1) h1 h2
+      · rr_step (set_filter_rr hR _ (set_elems_ev h2) _ _ (set_elems_ev h1)) with zs hz
+        exact set_with_ev h1 hz
     case SetUnion a b =>
       eqv_pre
       rr_step (eqv_set ih_sub) with s1 h1
       rr_step (eqv_set ih_sub) with s2 h2
-      rr_step (set_insert_all_rr hR _ _ _ _ (set_elems_ev h1) (set_elems_ev h2)) with zs hz
-      exact set_with_ev h1 hz
+      rw [set_op_ev h1, set_op_ev h2]
+      split
+      · exact ev_setop (set_base_ev h1) h1 h2
+      · rr_step (set_insert_all_rr hR _ _ _ _ (set_elems_ev h1) (set_elems_ev h2)) with zs hz
+        exact set_with_ev h1 hz
     case FiniteBag es base =>
       eqv_pre
       rr_step (eqv_bag_entries hR _ _ _ _ ih_pairs (by assumption)

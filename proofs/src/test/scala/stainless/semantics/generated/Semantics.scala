@@ -10,6 +10,11 @@ import scala.language.unsafeNulls
 object Semantics {
   type Id = inox.Identifier
 
+  private val names = scala.collection.concurrent.TrieMap[String, Id]()
+
+  /** The identifier of a name that the semantics writes in double quotes, the same each time. */
+  def named(name: String): Id = names.getOrElseUpdate(name, inox.FreshIdentifier(name))
+
   /** The euclidean quotient and remainder, as `div` and `mod` in the semantics; 0 and `a` for a
     * zero `b`, where the semantics leaves them unused. */
   def ediv(a: BigInt, b: BigInt): BigInt = if (b == 0) BigInt(0) else (a - emod(a, b)) / b
@@ -41,6 +46,7 @@ object Semantics {
   final case class TupleV(elems: List[Value]) extends Value
   final case class ClosureV(params: List[Param], body: Expr, env: Env) extends Value
   final case class SetV(base: Type, elems: List[Value]) extends Value
+  final case class SetOpV(base: Type, op: BagOp, lhs: Value, rhs: Value) extends Value
   final case class BagV(base: Type, entries: List[BagEntry]) extends Value
   final case class MapV(keys: Type, values: Type, entries: List[MapEntry], default: Value) extends Value
   final case class ADTV(ctor: Id, tps: List[Type], args: List[Value]) extends Value
@@ -1216,11 +1222,15 @@ object Semantics {
       case SetAdd(set, elem) =>
         eval_set(v_P, guarded, fuel, env, set) match {
           case Ok(s) => eval(v_P, guarded, fuel, env, elem) match {
-            case Ok(v) => set_insert(v_P, fuel, set_elems(s), v) match {
-              case Ok(ys) => Ok(set_with(s, ys))
-              case Stuck() => Stuck()
-              case OutOfFuel() => OutOfFuel()
-            }
+            case Ok(v) => (if (set_op(s)) {
+              Ok(SetOpV(set_base(s), UnionOp(), s, SetV(set_base(s), Cons(v, Nil()))))
+            } else {
+              set_insert(v_P, fuel, set_elems(s), v) match {
+                case Ok(ys) => Ok(set_with(s, ys))
+                case Stuck() => Stuck()
+                case OutOfFuel() => OutOfFuel()
+              }
+            })
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
           }
@@ -1230,11 +1240,15 @@ object Semantics {
       case ElementOfSet(elem, set) =>
         eval(v_P, guarded, fuel, env, elem) match {
           case Ok(v) => eval_set(v_P, guarded, fuel, env, set) match {
-            case Ok(s) => set_contains(v_P, fuel, set_elems(s), v) match {
-              case Ok(in) => Ok(BoolV(in))
-              case Stuck() => Stuck()
-              case OutOfFuel() => OutOfFuel()
-            }
+            case Ok(s) => (if (set_op(s)) {
+              Stuck()
+            } else {
+              set_contains(v_P, fuel, set_elems(s), v) match {
+                case Ok(in) => Ok(BoolV(in))
+                case Stuck() => Stuck()
+                case OutOfFuel() => OutOfFuel()
+              }
+            })
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
           }
@@ -1244,11 +1258,15 @@ object Semantics {
       case SubsetOf(lhs, rhs) =>
         eval_set(v_P, guarded, fuel, env, lhs) match {
           case Ok(s) => eval_set(v_P, guarded, fuel, env, rhs) match {
-            case Ok(u) => subset(v_P, fuel, set_elems(s), set_elems(u)) match {
-              case Ok(sub) => Ok(BoolV(sub))
-              case Stuck() => Stuck()
-              case OutOfFuel() => OutOfFuel()
-            }
+            case Ok(u) => (if ((set_op(s) || set_op(u))) {
+              Stuck()
+            } else {
+              subset(v_P, fuel, set_elems(s), set_elems(u)) match {
+                case Ok(sub) => Ok(BoolV(sub))
+                case Stuck() => Stuck()
+                case OutOfFuel() => OutOfFuel()
+              }
+            })
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
           }
@@ -1258,11 +1276,15 @@ object Semantics {
       case SetIntersection(lhs, rhs) =>
         eval_set(v_P, guarded, fuel, env, lhs) match {
           case Ok(s) => eval_set(v_P, guarded, fuel, env, rhs) match {
-            case Ok(u) => set_filter(v_P, fuel, set_elems(s), set_elems(u), true) match {
-              case Ok(zs) => Ok(set_with(s, zs))
-              case Stuck() => Stuck()
-              case OutOfFuel() => OutOfFuel()
-            }
+            case Ok(u) => (if (((set_op(s) || set_op(u)) || (any_closure(set_elems(s)) || any_closure(set_elems(u))))) {
+              Ok(SetOpV(set_base(s), IntersectionOp(), s, u))
+            } else {
+              set_filter(v_P, fuel, set_elems(s), set_elems(u), true) match {
+                case Ok(zs) => Ok(set_with(s, zs))
+                case Stuck() => Stuck()
+                case OutOfFuel() => OutOfFuel()
+              }
+            })
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
           }
@@ -1272,11 +1294,15 @@ object Semantics {
       case SetUnion(lhs, rhs) =>
         eval_set(v_P, guarded, fuel, env, lhs) match {
           case Ok(s) => eval_set(v_P, guarded, fuel, env, rhs) match {
-            case Ok(u) => set_insert_all(v_P, fuel, set_elems(s), set_elems(u)) match {
-              case Ok(zs) => Ok(set_with(s, zs))
-              case Stuck() => Stuck()
-              case OutOfFuel() => OutOfFuel()
-            }
+            case Ok(u) => (if ((set_op(s) || set_op(u))) {
+              Ok(SetOpV(set_base(s), UnionOp(), s, u))
+            } else {
+              set_insert_all(v_P, fuel, set_elems(s), set_elems(u)) match {
+                case Ok(zs) => Ok(set_with(s, zs))
+                case Stuck() => Stuck()
+                case OutOfFuel() => OutOfFuel()
+              }
+            })
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
           }
@@ -1286,11 +1312,15 @@ object Semantics {
       case SetDifference(lhs, rhs) =>
         eval_set(v_P, guarded, fuel, env, lhs) match {
           case Ok(s) => eval_set(v_P, guarded, fuel, env, rhs) match {
-            case Ok(u) => set_filter(v_P, fuel, set_elems(s), set_elems(u), false) match {
-              case Ok(zs) => Ok(set_with(s, zs))
-              case Stuck() => Stuck()
-              case OutOfFuel() => OutOfFuel()
-            }
+            case Ok(u) => (if (((set_op(s) || set_op(u)) || (any_closure(set_elems(s)) || any_closure(set_elems(u))))) {
+              Ok(SetOpV(set_base(s), DifferenceOp(), s, u))
+            } else {
+              set_filter(v_P, fuel, set_elems(s), set_elems(u), false) match {
+                case Ok(zs) => Ok(set_with(s, zs))
+                case Stuck() => Stuck()
+                case OutOfFuel() => OutOfFuel()
+              }
+            })
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
           }
@@ -1851,6 +1881,8 @@ object Semantics {
             }
           case _ => Stuck()
         })
+      case SetOpV(_, _, _, _) =>
+        Stuck()
       case BagV(_, xs) =>
         ((b) match {
           case BagV(_, ys) => sub_bag(v_P, fuel, xs, ys) match {
@@ -3163,11 +3195,41 @@ object Semantics {
       eval(v_P, guarded, fuel, env, e) match {
         case Ok(v) => ((v) match {
           case SetV(_, _) => Ok(v)
+          case SetOpV(_, _, _, _) => Ok(v)
           case _ => Stuck()
         })
         case Stuck() => Stuck()
         case OutOfFuel() => OutOfFuel()
       }
+
+    def set_op(v: Value): Boolean =
+      ((v) match {
+        case SetOpV(_, _, _, _) => true
+        case _ => false
+      })
+
+    def any_closure(xs: List[Value]): Boolean =
+      ((xs) match {
+        case Nil() => false
+        case Cons(x, rest) => ((x) match {
+            case ClosureV(_, _, _) => true
+            case _ => any_closure(rest)
+          })
+      })
+
+    def set_has_closure(v: Value): Boolean =
+      ((v) match {
+        case SetV(_, xs) => any_closure(xs)
+        case SetOpV(_, _, l, r) => (set_has_closure(l) || set_has_closure(r))
+        case _ => false
+      })
+
+    def set_base(v: Value): Type =
+      ((v) match {
+        case SetV(base, _) => base
+        case SetOpV(base, _, _, _) => base
+        case _ => UnitType()
+      })
 
     def set_elems(v: Value): List[Value] =
       ((v) match {
@@ -3901,6 +3963,114 @@ object Semantics {
       ((xs) match {
         case Nil() => true
         case Cons(x, rest) => (ext_member(v_P, ys, x) && ext_subset(v_P, rest, ys))
+      })
+
+    def member_env(v: Value, s: Value): Env =
+      Env(Nil(), Cons(Binding(named("elem"), v), Cons(Binding(named("set"), s), Nil())))
+
+    def member_holds(v_P: Program, s: Value, v: Value): Boolean =
+      prop_holds(v_P, member_env(v, s), ExtElementOfSet(Variable(named("elem")), Variable(named("set"))))
+
+    def member_fails(v_P: Program, s: Value, v: Value): Boolean =
+      prop_fails(v_P, member_env(v, s), ExtElementOfSet(Variable(named("elem")), Variable(named("set"))))
+
+    def ext_member_set(v_P: Program, s: Value, v: Value): Boolean =
+      ((s) match {
+        case SetV(_, xs) => ext_member(v_P, xs, v)
+        case SetOpV(_, op, l, r) => ((op) match {
+            case IntersectionOp() => (ext_member_set(v_P, l, v) && ext_member_set(v_P, r, v))
+            case UnionOp() => (ext_member_set(v_P, l, v) || ext_member_set(v_P, r, v))
+            case DifferenceOp() => (ext_member_set(v_P, l, v) && member_fails(v_P, r, v))
+          })
+        case _ => false
+      })
+
+    def ext_nonmember_set(v_P: Program, s: Value, v: Value): Boolean =
+      ((s) match {
+        case SetV(_, xs) => !(ext_member(v_P, xs, v))
+        case SetOpV(_, op, l, r) => ((op) match {
+            case IntersectionOp() => (ext_nonmember_set(v_P, l, v) || ext_nonmember_set(v_P, r, v))
+            case UnionOp() => (ext_nonmember_set(v_P, l, v) && ext_nonmember_set(v_P, r, v))
+            case DifferenceOp() => (ext_nonmember_set(v_P, l, v) || member_holds(v_P, r, v))
+          })
+        case _ => true
+      })
+
+    def ext_subset_set(v_P: Program, s: Value, t: Value): Boolean =
+      ((s) match {
+        case SetV(_, xs) => members_in(v_P, xs, t)
+        case _ => cands_in(v_P, s, s, t)
+      })
+
+    def members_in(v_P: Program, xs: List[Value], t: Value): Boolean =
+      ((xs) match {
+        case Nil() => true
+        case Cons(x, rest) => (ext_member_set(v_P, t, x) && members_in(v_P, rest, t))
+      })
+
+    def cands_in(v_P: Program, c: Value, s: Value, t: Value): Boolean =
+      ((c) match {
+        case SetV(_, xs) => all_in(v_P, xs, s, t)
+        case SetOpV(_, op, l, r) => ((op) match {
+            case UnionOp() => (cands_in(v_P, l, s, t) && cands_in(v_P, r, s, t))
+            case _ => cands_in(v_P, l, s, t)
+          })
+        case _ => true
+      })
+
+    def all_in(v_P: Program, xs: List[Value], s: Value, t: Value): Boolean =
+      ((xs) match {
+        case Nil() => true
+        case Cons(x, rest) => ((member_fails(v_P, s, x) || ext_member_set(v_P, t, x)) && all_in(v_P, rest, s, t))
+      })
+
+    def ext_nonsubset_set(v_P: Program, s: Value, t: Value): Boolean =
+      ((s) match {
+        case SetV(_, xs) => members_out(v_P, xs, t)
+        case _ => cands_out(v_P, s, s, t)
+      })
+
+    def members_out(v_P: Program, xs: List[Value], t: Value): Boolean =
+      ((xs) match {
+        case Nil() => false
+        case Cons(x, rest) => (ext_nonmember_set(v_P, t, x) || members_out(v_P, rest, t))
+      })
+
+    def cands_out(v_P: Program, c: Value, s: Value, t: Value): Boolean =
+      ((c) match {
+        case SetV(_, xs) => some_out(v_P, xs, s, t)
+        case SetOpV(_, op, l, r) => ((op) match {
+            case UnionOp() => (cands_out(v_P, l, s, t) || cands_out(v_P, r, s, t))
+            case _ => cands_out(v_P, l, s, t)
+          })
+        case _ => false
+      })
+
+    def some_out(v_P: Program, xs: List[Value], s: Value, t: Value): Boolean =
+      ((xs) match {
+        case Nil() => false
+        case Cons(x, rest) => ((member_holds(v_P, s, x) && ext_nonmember_set(v_P, t, x)) || some_out(v_P, rest, s, t))
+      })
+
+    def is_set(v: Value): Boolean =
+      ((v) match {
+        case SetV(_, _) => true
+        case SetOpV(_, _, _, _) => true
+        case _ => false
+      })
+
+    def prop_ext_equal(v_P: Program, a: Value, b: Value): Boolean =
+      (if (((is_set(a) && is_set(b)) && (set_op(a) || set_op(b)))) {
+        (ext_subset_set(v_P, a, b) && ext_subset_set(v_P, b, a))
+      } else {
+        ext_equal(v_P, a, b)
+      })
+
+    def prop_ext_unequal(v_P: Program, a: Value, b: Value): Boolean =
+      (if (((is_set(a) && is_set(b)) && (set_op(a) || set_op(b)))) {
+        (ext_nonsubset_set(v_P, a, b) || ext_nonsubset_set(v_P, b, a))
+      } else {
+        !(ext_equal(v_P, a, b))
       })
 
     def mem_id(x: Id, xs: List[Id]): Boolean =
@@ -5287,6 +5457,11 @@ object Semantics {
       case SetV(t, xs) =>
         ((w) match {
           case SetV(u, ys) => ((erase(t) == erase(u)) && equiv_values(xs, ys))
+          case _ => false
+        })
+      case SetOpV(t, op, l, r) =>
+        ((w) match {
+          case SetOpV(u, op2, l2, r2) => (((erase(t) == erase(u)) && (op == op2)) && (equiv_value(l, l2) && equiv_value(r, r2)))
           case _ => false
         })
       case BagV(t, xs) =>

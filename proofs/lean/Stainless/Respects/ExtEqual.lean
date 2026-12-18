@@ -80,6 +80,14 @@ theorem not_closure {b b' : Value} (h : EV b b') (hn : ∀ ps e env, b ≠ .Clos
     ∀ ps e env, b' ≠ .ClosureV ps e env := by
   revert hn; apply eqv_elim _ _ h <;> intros <;> simp_all
 
+theorem not_setop {b b' : Value} (h : EV b b') (hn : ∀ u op l r, b ≠ .SetOpV u op l r) :
+    ∀ u op l r, b' ≠ .SetOpV u op l r := by
+  intro u op l r he
+  have hs := set_op_ev h
+  subst he
+  cases b <;> simp_all [set_op]
+  exact hn _ _ _ _ rfl rfl rfl rfl
+
 theorem band_not {p q : Prop} : (!(decide p) && !(decide q)) = true ↔ ¬ p ∧ ¬ q := by
   by_cases hp : p <;> by_cases hq : q <;> simp [hp, hq]
 
@@ -118,6 +126,19 @@ theorem sim_ext_equal (hO : O.Sound) (hV : RespectsValues O) {P : Program} {a b 
       have hn := not_set hb0 (by intro u ys; simp)
       simp only [Oracle.rhsWith]
       cases b' <;> first | exact Imp.refl _ _ | exact (hn _ _ rfl).elim
+  case SetOpV t op l r =>
+    rw [EV, eqv_iff] at ha; simp only [Inv] at ha
+    obtain ⟨t', l', r', rfl, -, hl, hr⟩ := ha
+    cases b
+    case SetOpV u op2 m n =>
+      rw [EV, eqv_iff] at hb; simp only [Inv] at hb
+      obtain ⟨u', m', n', rfl, -, hm, hn⟩ := hb
+      simp only [Oracle.rhsWith]
+      exact Imp.and (Imp.refl _ _) (Imp.and (Hp H rfl ⟨rfl, hl, hm⟩) (Hp H rfl ⟨rfl, hr, hn⟩))
+    all_goals
+      have hn := not_setop hb0 (by intro u op m n; simp)
+      simp only [Oracle.rhsWith]
+      cases b' <;> first | exact Imp.refl _ _ | exact (hn _ _ _ _ rfl).elim
   case ADTV c tps xs =>
     rw [EV, eqv_iff] at ha; simp only [Inv] at ha
     obtain ⟨xs', rfl, hxs⟩ := ha
@@ -191,6 +212,7 @@ theorem sim_ext_equal (hO : O.Sound) (hV : RespectsValues O) {P : Program} {a b 
     have h2 := not_adt ha0 (by intro c tps ys; simp)
     have h3 := not_closure ha0 (by intro ps e env; simp)
     have h4 := not_set ha0 (by intro u ys; simp)
+    have h5 := not_setop ha0 (by intro u op l r; simp)
     simp only [Oracle.rhsWith]
     cases a' <;> first
       | exact imp_value_eq hV ha0 hb0
@@ -198,6 +220,7 @@ theorem sim_ext_equal (hO : O.Sound) (hV : RespectsValues O) {P : Program} {a b 
       | exact (h2 _ _ _ rfl).elim
       | exact (h3 _ _ _ rfl).elim
       | exact (h4 _ _ rfl).elim
+      | exact (h5 _ _ _ _ rfl).elim
 
 end
 

@@ -217,6 +217,10 @@ theorem strict_mapMerge : TernStrict O P .MapMerge (fun fuel s m1 m2 => match s,
       | .Ok rest => (match map_take O.lowA P fuel rest ks xs d1 with
         | .Ok zs => .Ok (.MapV kt vt zs d2) | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
       | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
+    | .SetOpV _ _ _ _, .MapV _ _ xs d1, .MapV kt vt ys d2 => (match map_without O.lowA P fuel ys [] with
+      | .Ok rest => (match map_take O.lowA P fuel rest [] xs d1 with
+        | .Ok zs => .Ok (.MapV kt vt zs d2) | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
+      | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
     | _, _, _ => .Stuck) := by
   intro _ _ _ _ _ u v w ha hb hc
   rw [eval]; simp only [eval_set, ha, hb, hc]
@@ -317,7 +321,7 @@ theorem Typed.mapMerge (hO : O.Sound) {s m1 m2 : Expr} {t u : Ty}
     (hE : ∀ env, Sat O P Γ env → Φ env → EqDecided O P env t) :
     Typed O P S C Φ Γ (.MapMerge s m1 m2) (.MapType t u) :=
   .ternFuel hO strict_mapMerge hs h1 h2 fun env hs' hφ sv v1 v2 _ _ _ hsv hv1 hv2 => by
-    obtain ⟨b, ks, rfl, -, hks, -⟩ := hasType_set.mp hsv
+    obtain ⟨b, ks, rfl, -, hks, -⟩ := (hasType_set (hE env hs' hφ).1).mp hsv
     obtain ⟨_, _, xs, d1, rfl, -, -, hd1, hxs, -⟩ := hasType_map.mp hv1
     obtain ⟨kt, vt, ys, d2, rfl, hk, hvt, hd2, hys, n2, hdist⟩ := hasType_map.mp hv2
     have hkey : ∀ {zs : List MapEntry},
