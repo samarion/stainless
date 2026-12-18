@@ -74,7 +74,7 @@ theorem distinct_eq (hV : RespectsValues O) {P : Program} :
     have := hV.set_contains P fuel xs x ys y
     simp only [respects_set_contains, h.1, h.2, Bool.and_self, Bool.not_true, Bool.false_or,
       decide_eq_true_eq] at this
-    simp only [distinct_values, this, distinct_eq hV h.2 fuel]
+    simp only [distinct_values, this, distinct_eq hV h.2 fuel, has_closure_eqv h.1]
 
 theorem imp_distinct (hV : RespectsValues O) {P : Program} {d : Bool} {xs ys : List Value}
     (h : EVs xs ys) :

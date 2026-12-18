@@ -267,7 +267,7 @@ theorem Typed.mapApply (hO : O.Sound) {mp k : Expr} {t u : Ty}
     Typed O P S C Φ Γ (.MapApply mp k) u :=
   .binFuel hO strict_mapApply hm hk fun env hs' hφ v w _ _ hv hw => by
     obtain ⟨kt, vt, xs, d, rfl, -, -, hd, hxs, -⟩ := hasType_map.mp hv
-    obtain ⟨N, hN⟩ := eqAt_eventually hO (hE env hs' hφ) (L := w :: map_keys xs) fun x hx => by
+    obtain ⟨hcL, N, hN⟩ := eqAt_eventually hO (hE env hs' hφ) (L := w :: map_keys xs) fun x hx => by
       rcases List.mem_cons.mp hx with rfl | hx
       · exact hw
       · obtain ⟨y, hy⟩ := mem_map_keys.mp hx
@@ -288,24 +288,26 @@ theorem Typed.mapUpdated (hO : O.Sound) {mp k e : Expr} {t u : Ty}
     Typed O P S C Φ Γ (.MapUpdated mp k e) (.MapType t u) :=
   .ternFuel hO strict_mapUpdated hm hk he fun env hs' hφ mv kv v _ _ _ hmv hkt hvu => by
     obtain ⟨kt, vt, xs, d, rfl, hk, hvt, hd, hxs, n1, hdist⟩ := hasType_map.mp hmv
-    obtain ⟨N, hN⟩ := eqAt_eventually hO (hE env hs' hφ) (L := kv :: map_keys xs) fun x hx => by
+    obtain ⟨hcL, N, hN⟩ := eqAt_eventually hO (hE env hs' hφ) (L := kv :: map_keys xs) fun x hx => by
       rcases List.mem_cons.mp hx with rfl | hx
       · exact hkt
       · obtain ⟨y, hy⟩ := mem_map_keys.mp hx
         exact (hxs _ _ hy).1
     refine ⟨Max.max N n1, fun m hm => ?_⟩
     have hEm := hN m (by omega)
-    have hnd := nodup_of_distinct hO (hEm.sub fun _ h => List.mem_cons_of_mem _ h) (by omega)
+    have hnd := nodup_of_distinct hO (fun u hu => hcL u (List.mem_cons_of_mem _ hu))
+      (hEm.sub fun _ h => List.mem_cons_of_mem _ h) (by omega)
       hdist
     obtain ⟨ys, hys, hyg, hyk⟩ := map_put_good hO
       (fun x hx => hEm x (List.mem_cons_of_mem _ hx) kv List.mem_cons_self) ⟨hxs, hnd⟩ hkt hvu
     dsimp only
     rw [hys]
+    have hsubY : ∀ x ∈ map_keys ys, x ∈ kv :: map_keys xs := fun x hx => by
+      rcases hyk x hx with rfl | h
+      · exact List.mem_cons_self
+      · exact List.mem_cons_of_mem _ h
     refine ⟨_, rfl, hasType_map.mpr ⟨kt, vt, ys, d, rfl, hk, hvt, hd, hyg.1,
-      distinct_of_nodup hO (hEm.sub fun x hx => ?_) hyg.2⟩⟩
-    rcases hyk x hx with rfl | h
-    · exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ h
+      distinct_of_nodup hO (fun u hu => hcL u (hsubY u hu)) (hEm.sub hsubY) hyg.2⟩⟩
 
 /-- The merge of two maps on a set of keys: the values of the first map for the keys of the set,
 and the entries of the second for the other keys, with the second's default. -/
@@ -323,7 +325,7 @@ theorem Typed.mapMerge (hO : O.Sound) {s m1 m2 : Expr} {t u : Ty}
         ∀ x ∈ map_keys zs, HasType O P env x t := fun hz x hx => by
       obtain ⟨y, hy⟩ := mem_map_keys.mp hx
       exact (hz _ _ hy).1
-    obtain ⟨N, hN⟩ := eqAt_eventually hO (hE env hs' hφ)
+    obtain ⟨hcL, N, hN⟩ := eqAt_eventually hO (hE env hs' hφ)
       (L := ks ++ map_keys xs ++ map_keys ys) fun x hx => by
         simp only [List.mem_append] at hx
         rcases hx with (hx | hx) | hx
@@ -332,7 +334,9 @@ theorem Typed.mapMerge (hO : O.Sound) {s m1 m2 : Expr} {t u : Ty}
         · exact hkey hys x hx
     refine ⟨Max.max N n2, fun m hm => ?_⟩
     have hEm := hN m (by omega)
-    have hnd := nodup_of_distinct hO (hEm.sub fun _ h => by simp [h]) (by omega) hdist
+    have hsubY : ∀ x ∈ map_keys ys, x ∈ ks ++ map_keys xs ++ map_keys ys := fun _ h => by simp [h]
+    have hnd := nodup_of_distinct hO (fun u hu => hcL u (hsubY u hu)) (hEm.sub hsubY) (by omega)
+      hdist
     obtain ⟨rest, hrest, hrsub, hrnd⟩ := map_without_eq hO (ks := ks) (xs := ys)
       fun x hx y hy => hEm y (by simp [hy]) x (by simp [hx])
     have hrk : ∀ x ∈ map_keys rest, x ∈ ks ++ map_keys xs ++ map_keys ys := fun x hx => by
@@ -347,7 +351,7 @@ theorem Typed.mapMerge (hO : O.Sound) {s m1 m2 : Expr} {t u : Ty}
     dsimp only
     rw [hzs]
     exact ⟨_, rfl, hasType_map.mpr ⟨kt, vt, zs, d2, rfl, hk, hvt, hd2, hzg.1,
-      distinct_of_nodup hO (hEm.sub hzk) hzg.2⟩⟩
+      distinct_of_nodup hO (fun u hu => hcL u (hzk u hu)) (hEm.sub hzk) hzg.2⟩⟩
 
 end
 

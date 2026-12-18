@@ -41,6 +41,33 @@ theorem all_ext_imp (H : ∀ r r', QE r r' → Imp (d == polN r) (qa r) (qa' r')
   | _, _, [], _ :: _, _, h => by simp [EVs] at h
   | _, _, _ :: _, [], _, h => by simp [EVs] at h
 
+theorem member_imp (H : ∀ r r', QE r r' → Imp (d == polN r) (qa r) (qa' r')) {x x' : Value}
+    (hx : EV x x') : ∀ (ys ys' : List Value), EVs ys ys' →
+    Imp d (ext_member_with O qa P ys x) (ext_member_with O qa' P ys' x')
+  | [], [], _ => by simp only [ext_member_with]; exact Imp.refl _ _
+  | y :: ys, y' :: ys', hy => by
+    simp only [EVs, values_cons, Bool.and_eq_true] at hy
+    simp only [ext_member_with]
+    exact Imp.or (Hp H (r := .ext_equal P x y) (r' := .ext_equal P x' y') rfl ⟨rfl, hx, hy.1⟩)
+      (member_imp H hx ys ys' hy.2)
+  | [], _ :: _, h => by simp [EVs] at h
+  | _ :: _, [], h => by simp [EVs] at h
+
+theorem subset_imp (H : ∀ r r', QE r r' → Imp (d == polN r) (qa r) (qa' r')) {ys ys' : List Value}
+    (hy : EVs ys ys') : ∀ (xs xs' : List Value), EVs xs xs' →
+    Imp d (ext_subset_with O qa P xs ys) (ext_subset_with O qa' P xs' ys')
+  | [], [], _ => by simp only [ext_subset_with]; exact Imp.refl _ _
+  | x :: xs, x' :: xs', hx => by
+    simp only [EVs, values_cons, Bool.and_eq_true] at hx
+    simp only [ext_subset_with]
+    exact Imp.and (member_imp H hx.1 ys ys' hy) (subset_imp H hy xs xs' hx.2)
+  | [], _ :: _, h => by simp [EVs] at h
+  | _ :: _, [], h => by simp [EVs] at h
+
+theorem not_set {b b' : Value} (h : EV b b') (hn : ∀ u ys, b ≠ .SetV u ys) :
+    ∀ u ys, b' ≠ .SetV u ys := by
+  revert hn; apply eqv_elim _ _ h <;> intros <;> simp_all
+
 theorem not_tuple {b b' : Value} (h : EV b b') (hn : ∀ ys, b ≠ .TupleV ys) :
     ∀ ys, b' ≠ .TupleV ys := by
   revert hn; apply eqv_elim _ _ h <;> intros <;> simp_all
@@ -78,6 +105,19 @@ theorem sim_ext_equal (hO : O.Sound) (hV : RespectsValues O) {P : Program} {a b 
       have hn := not_tuple hb0 (by intro ys; simp)
       simp only [Oracle.rhsWith]
       cases b' <;> first | exact Imp.refl _ _ | exact (hn _ rfl).elim
+  case SetV t xs =>
+    rw [EV, eqv_iff] at ha; simp only [Inv] at ha
+    obtain ⟨t', xs', rfl, -, hxs⟩ := ha
+    cases b
+    case SetV u ys =>
+      rw [EV, eqv_iff] at hb; simp only [Inv] at hb
+      obtain ⟨u', ys', rfl, -, hys⟩ := hb
+      simp only [Oracle.rhsWith]
+      exact Imp.and (subset_imp H hys _ _ hxs) (subset_imp H hxs _ _ hys)
+    all_goals
+      have hn := not_set hb0 (by intro u ys; simp)
+      simp only [Oracle.rhsWith]
+      cases b' <;> first | exact Imp.refl _ _ | exact (hn _ _ rfl).elim
   case ADTV c tps xs =>
     rw [EV, eqv_iff] at ha; simp only [Inv] at ha
     obtain ⟨xs', rfl, hxs⟩ := ha
@@ -150,12 +190,14 @@ theorem sim_ext_equal (hO : O.Sound) (hV : RespectsValues O) {P : Program} {a b 
     have h1 := not_tuple ha0 (by intro ys; simp)
     have h2 := not_adt ha0 (by intro c tps ys; simp)
     have h3 := not_closure ha0 (by intro ps e env; simp)
+    have h4 := not_set ha0 (by intro u ys; simp)
     simp only [Oracle.rhsWith]
     cases a' <;> first
       | exact imp_value_eq hV ha0 hb0
       | exact (h1 _ rfl).elim
       | exact (h2 _ _ _ rfl).elim
       | exact (h3 _ _ _ rfl).elim
+      | exact (h4 _ _ rfl).elim
 
 end
 
