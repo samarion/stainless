@@ -3754,15 +3754,19 @@ object Semantics {
     def distinct_values(v_P: Program, fuel: BigInt, xs: List[Value]): Result[Boolean] =
       ((xs) match {
         case Nil() => Ok(true)
-        case Cons(x, rest) => set_contains(v_P, fuel, rest, x) match {
-            case Ok(in) => (if (in) {
-              Ok(false)
-            } else {
-              distinct_values(v_P, fuel, rest)
-            })
-            case Stuck() => Stuck()
-            case OutOfFuel() => OutOfFuel()
-          }
+        case Cons(x, rest) => (if (has_closure(x)) {
+            distinct_values(v_P, fuel, rest)
+          } else {
+            set_contains(v_P, fuel, rest, x) match {
+              case Ok(in) => (if (in) {
+                Ok(false)
+              } else {
+                distinct_values(v_P, fuel, rest)
+              })
+              case Stuck() => Stuck()
+              case OutOfFuel() => OutOfFuel()
+            }
+          })
       })
 
     def bag_elems(xs: List[BagEntry]): List[Value] =

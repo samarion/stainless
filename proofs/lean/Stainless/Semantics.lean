@@ -4277,14 +4277,17 @@ def distinct_values (O : Oracle) (P : Program) (fuel : Int) (xs : List Value) : 
   | List.nil =>
     (Result.Ok true)
   | (List.cons x rest) =>
-    (match (O.set_contains P fuel rest x) with
-    | Result.Ok in_ =>
-      (if _h : in_ = true then
-        (Result.Ok false)
-      else
-        (distinct_values O P fuel rest))
-    | Result.Stuck => Result.Stuck
-    | Result.OutOfFuel => Result.OutOfFuel))
+    (if _h : (has_closure x) = true then
+      (distinct_values O P fuel rest)
+    else
+      (match (O.set_contains P fuel rest x) with
+      | Result.Ok in_ =>
+        (if _h : in_ = true then
+          (Result.Ok false)
+        else
+          (distinct_values O P fuel rest))
+      | Result.Stuck => Result.Stuck
+      | Result.OutOfFuel => Result.OutOfFuel)))
 
 def bag_elems (xs : List BagEntry) : List Value :=
   (match xs with
@@ -8499,6 +8502,12 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
         (all_ext_equal_with O qa P xs ys)
       | _ =>
         false)
+    | (Value.SetV _ xs) =>
+      (match b with
+      | (Value.SetV _ ys) =>
+        ((ext_subset_with O qa P xs ys) && (ext_subset_with O qa P ys xs))
+      | _ =>
+        false)
     | (Value.ADTV c _ xs) =>
       (match (sort_equality P c) with
       | (Option.some _) =>
@@ -9329,6 +9338,12 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
       (match b with
       | (Value.TupleV ys) =>
         (all_ext_equal O P xs ys)
+      | _ =>
+        false)
+    | (Value.SetV _ xs) =>
+      (match b with
+      | (Value.SetV _ ys) =>
+        ((ext_subset O P xs ys) && (ext_subset O P ys xs))
       | _ =>
         false)
     | (Value.ADTV c _ xs) =>
