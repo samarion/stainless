@@ -55,9 +55,9 @@ well-typed code, by the typing `WT` (admissible programs type check, with the ty
 their refinements), and the questions of their types and shapes are grounded, for the types
 without refinements. -/
 structure Oracle.Admissible (O : Oracle) (WT : Program → Value → Prop) (P : Program) : Prop where
-  typed : ∀ v, admissible O P v = true → WT P v
-  has_type : ∀ env v t, erase t = t → admissible O P v = true → O.Grounded (.has_type P env v t)
-  has_shape : ∀ env v t, erase t = t → admissible O P v = true →
+  typed : ∀ t v, admissible O P t v = true → WT P v
+  has_type : ∀ env v t, erase t = t → admissible O P t v = true → O.Grounded (.has_type P env v t)
+  has_shape : ∀ env v t, erase t = t → admissible O P t v = true →
     O.Grounded (.has_shape P env v t)
 
 end Stainless.Semantics

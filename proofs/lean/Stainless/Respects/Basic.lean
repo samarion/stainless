@@ -41,7 +41,7 @@ structure RespectsValues (O : Oracle) : Prop where
     respects_resolve O tys1 t tys2 u = true
   resolve_all : ∀ (tys1 : List TypeBinding) (ts : List Ty) (tys2 : List TypeBinding) (us : List Ty),
     respects_resolve_all O tys1 ts tys2 us = true
-  admits : ∀ (P : Program) (v w : Value), respects_admits O P v w = true
+  admits : ∀ (P : Program) (t : Ty) (v w : Value), respects_admits O P t v w = true
 
 theorem Oracle.Respects.values {O : Oracle} (h : O.Respects) : RespectsValues O :=
   ⟨h.value_eq, h.set_contains, h.subset, h.bag_get, h.map_get, h.resolve, h.resolve_all, h.admits⟩

@@ -23,7 +23,7 @@ open Stainless.Semantics
 /-- The program defines `f` with these type parameters, parameters and body. -/
 def Defines (P : Program) (f : Id) (tparams params : List Id) (body : Expr) : Prop :=
   match P with
-  | .Program fs _ _ _ _ _ => ∃ g, lookup_fun fs f = .Ok (.FunDef g tparams params body)
+  | .Program fs _ _ _ _ _ => ∃ g ptys res, lookup_fun fs f = .Ok (.FunDef g tparams params ptys res body)
 
 /-- The call of `f` returns a value of type `T`, in the environment of the body. -/
 def CallReduces (O : Oracle) (P : Program) (f : Id) (tparams params : List Id) (T : Ty)
@@ -43,7 +43,7 @@ theorem call_of_body (hO : O.Sound) {f : Id} {tparams params : List Id} {body : 
   obtain ⟨n, hn⟩ := h
   refine ⟨max n 0 + 1, ?_⟩
   obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
-  obtain ⟨g, hg⟩ := hdef
+  obtain ⟨g, ptys, res, hg⟩ := hdef
   rw [call, dite_eq_right_of_eq_false (eq_false (by omega))]
   simp only [hg, hbs]
   simpa using eval_mono hO (by omega) hn

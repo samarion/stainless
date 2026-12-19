@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Stainless.Respects.Props
-import Stainless.Respects.Erase
+import Stainless.Respects.CheckEquiv
 
 /-!
 # Simulation: the typing of a value
@@ -94,22 +94,29 @@ theorem inert_expr_of_pair {ta tb : List TypeBinding} {rho : List IdPair} {e f :
       cases e <;> simp_all [pair_expr, inert_expr]
   cases h1 : inert_expr e <;> cases h2 : inert_expr f <;> simp_all
 
-/-- Equivalent closures are admissible alike. -/
-theorem admissible_equiv (hV : RespectsValues O) {P : Program} {ps1 ps2 : List Param}
-    {b1 b2 : Expr} {cenv1 cenv2 : Env} {X : Option (List IdPair)} {ta tb : List TypeBinding}
-    {rho pairs : List IdPair}
+/-- Whether a closure is admitted at a type reads only the type's erasure. -/
+theorem admitted_erase {P : Program} {t u : Ty} (h : erase t = erase u) (v : Value) :
+    admitted O P t v = admitted O P u v := by
+  simp only [admitted, admissible]; rw [h]
+
+/-- Equivalent closures are admitted alike, at types that erase alike. -/
+theorem admitted_equiv (hV : RespectsValues O) (hO : O.Sound) {P : Program} {t u : Ty}
+    (ht : erase t = erase u) {ps1 ps2 : List Param} {b1 b2 : Expr} {cenv1 cenv2 : Env}
+    {X : Option (List IdPair)} {ta tb : List TypeBinding} {rho pairs : List IdPair}
     (hj : join_pairs X (pair_expr ta tb rho b1 b2) = some pairs)
     (hv : EV (.ClosureV ps1 b1 cenv1) (.ClosureV ps2 b2 cenv2)) :
-    admissible O P (.ClosureV ps1 b1 cenv1) = admissible O P (.ClosureV ps2 b2 cenv2) := by
+    admitted O P t (.ClosureV ps1 b1 cenv1) = admitted O P u (.ClosureV ps2 b2 cenv2) := by
+  rw [admitted_erase ht]
   have hp : pair_expr ta tb rho b1 b2 ≠ none := fun h => by
     rw [h] at hj; cases X <;> simp [join_pairs] at hj
-  have ha := hV.admits P (.ClosureV ps1 b1 cenv1) (.ClosureV ps2 b2 cenv2)
+  have ha := hV.admits P (erase u) (.ClosureV ps1 b1 cenv1) (.ClosureV ps2 b2 cenv2)
   simp only [respects_admits, Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at ha
-  have ha' : O.admits P (.ClosureV ps1 b1 cenv1) = O.admits P (.ClosureV ps2 b2 cenv2) := by
+  have ha' : O.admits P (erase u) (.ClosureV ps1 b1 cenv1) =
+      O.admits P (erase u) (.ClosureV ps2 b2 cenv2) := by
     rcases ha with ha | ha
     · rw [hv] at ha; cases ha
     · exact ha
-  simp only [admissible, inert_expr_of_pair hp, ha']
+  simp only [admitted, admissible_ev hV hO P u hv, inert_expr_of_pair hp, ha']
 
 /-- The shapes of two equivalent values that the definition doesn't give the type to. -/
 macro "other_shapes" : tactic => `(tactic| first
@@ -183,14 +190,16 @@ theorem sim_has_type_shape (hO : O.Sound) (hV : RespectsValues O) {P : Program}
       intro ps b cta vars qs c ctb vars2 pairs hj hc; simp only [Oracle.rhsWith]
       obtain ⟨xs, ys, hxs, -, -⟩ := join_some hj
       obtain ⟨zs, hzs, -⟩ := hg.1
+      obtain ⟨zt, hzt, -⟩ := hg.2
       have hf := ev_closure hj hc
-      refine Imp.and (Imp.of_eq (admissible_equiv hV hj hf))
-        (Imp.and (Imp.and (Imp.of_eq ?_) (Hpos H ⟨rfl, hf, ⟨rho, hg.1⟩, ⟨rho, hg.2⟩⟩))
-        (Hpos H ⟨rfl, hf, rho, hg.1⟩))
-      exact decide_iff (by
-        simp only [env_types]
-        rw [resolve_param_types hO, resolve_param_types hO, resolve_params_eq hV hO hxs,
-          resolve_all_eq' hV hzs])
+      refine Imp.and (Imp.and (Imp.of_eq ?_) (Hpos H ⟨rfl, hf, ⟨rho, hg.1⟩, ⟨rho, hg.2⟩⟩))
+        (Imp.and (Hpos H ⟨rfl, hf, rho, hg.1⟩) (Imp.of_eq (admitted_equiv hV hO ?_ hj hf)))
+      · exact decide_iff (by
+          simp only [env_types]
+          rw [resolve_param_types hO, resolve_param_types hO, resolve_params_eq hV hO hxs,
+            resolve_all_eq' hV hzs])
+      · simp only [env_types, resolve_function hO, erase, resolve_all_eq' hV hzs,
+          resolve_type_eq hV hzt]
     all_goals other_shapes
   case ADTType s args =>
     unfold pair_shape at hg; split at hg <;> try exact (G.not_none hg).elim
@@ -235,14 +244,16 @@ theorem sim_has_type_shape (hO : O.Sound) (hV : RespectsValues O) {P : Program}
       intro ps0 b cta vars qs0 c ctb vars2 pairs hj hc; simp only [Oracle.rhsWith]
       obtain ⟨xs, ys, hxs, -, -⟩ := join_some hj
       obtain ⟨zs, hzs, -⟩ := hg'.1
+      obtain ⟨zt, hzt, -⟩ := hg'.2
       have hf := ev_closure hj hc
-      refine Imp.and (Imp.of_eq (admissible_equiv hV hj hf))
-        (Imp.and (Imp.and (Imp.of_eq ?_) (Hpos H ⟨rfl, hf, rho, hg⟩))
-        (Hpos H ⟨rfl, hf, rho, hg'.1⟩))
-      exact decide_iff (by
-        simp only [env_types]
-        rw [resolve_param_types hO, resolve_param_types hO, resolve_params_eq hV hO hxs,
-          resolve_params_eq hV hO hzs])
+      refine Imp.and (Imp.and (Imp.of_eq ?_) (Hpos H ⟨rfl, hf, rho, hg⟩))
+        (Imp.and (Hpos H ⟨rfl, hf, rho, hg'.1⟩) (Imp.of_eq (admitted_equiv hV hO ?_ hj hf)))
+      · exact decide_iff (by
+          simp only [env_types]
+          rw [resolve_param_types hO, resolve_param_types hO, resolve_params_eq hV hO hxs,
+            resolve_params_eq hV hO hzs])
+      · simp only [env_types, resolve_pi hO, erase, resolve_params_eq hV hO hzs,
+          resolve_type_eq hV hzt]
     all_goals other_shapes
   case SigmaType ps to =>
     unfold pair_shape at hg; split at hg <;> try exact (G.not_none hg).elim

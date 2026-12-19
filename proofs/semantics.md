@@ -485,7 +485,10 @@ array of fewer than `2^31` values of `base`.
 
 (case erase (ArrayType base) (ArrayType (erase base)))
 (case resolve (ArrayType base) (ArrayType (resolve tenv base)))
-(case ground (ArrayType base) (ArrayType (ground base)))
+(case subst-type (ArrayType base) (ArrayType (subst-type s base)))
+
+;; arrays carry no type of their elements: closures that capture them don't type check
+(case value-type (ArrayV _) (None))
 ```
 
 ## Other expressions

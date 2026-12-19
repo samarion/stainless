@@ -290,8 +290,10 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
       (by simp [Sig.extend]) (.cons (fun tenv => ?_) .nil) (by simp [notFree_typeParameter])
       (fun tenv => ?_) rfl (Typed.single .int) (fun _ => trivial)
       fun _ _ _ _ _ => trivial⟩
-  · exact pair_to_arg (a := T) (by simp [bind_types, lookup_type]) (by simp [ground])
-  · exact pair_of_arg (a := T) (by simp [bind_types, lookup_type]) (by simp [ground])
+  · exact pair_to_arg (a := T) (by simp [bind_types, lookup_type]) (Ground.prim .int).closed
+      (by simp)
+  · exact pair_of_arg (a := T) (by simp [bind_types, lookup_type]) (Ground.prim .int).closed
+      (by simp)
 
 /-- The type of the Booleans that are `true`, `{b: Boolean | b}`. -/
 abbrev TrueType : Ty := .RefinementType "b" .BooleanType (.Variable "b")

@@ -117,10 +117,12 @@ def Total : Program → Prop
 value of the result type, both at the erased types and at the dependent ones. -/
 def PiPartial (env : Env) (f : Value) (ps : List Param) (to : Ty) : Prop :=
   ∀ vs fuel r bs, bind_all (param_ids ps) vs = .Ok bs → apply O.highA P true fuel f vs = .Ok r →
-    (MayHaveShapes O P env vs (ground_params (O.resolve_params (env_types env) ps)) →
-      HasShape O P env r (ground (O.resolve (env_types env) to))) ∧
-    (MayHaveTypes O P env vs (ground_params (O.resolve_params (env_types env) ps)) →
-      HasType O P env r (ground (O.resolve (env_types env) to))) ∧
+    (MayHaveShapes O P (.Env [] (env_vars env)) vs
+        (erase_params (O.resolve_params (env_types env) ps)) →
+      HasShape O P (.Env [] (env_vars env)) r (erase (O.resolve (env_types env) to))) ∧
+    (MayHaveTypes O P (.Env [] (env_vars env)) vs
+        (erase_params (O.resolve_params (env_types env) ps)) →
+      HasType O P (.Env [] (env_vars env)) r (erase (O.resolve (env_types env) to))) ∧
     (ParamsMayHaveTypes O P env vs ps →
       HasType O P (.Env (env_types env) (append_env bs (env_vars env))) r to)
 
@@ -449,10 +451,12 @@ theorem piPartial_iff {env : Env} {f : Value} {ps : List Param} {to : Ty} :
       rw [apply_highA]; exact apply_with_ok_mono (Oracle.ConsistentA.below_high hqa) h2
     obtain ⟨hs, ha, hb⟩ := h vs fuel r bs h1 h2'
     refine ⟨?_, ?_, ?_⟩
-    · by_cases hd : O.DetA (.have_shapes P env vs (ground_params (O.resolve_params (env_types env) ps))) false
+    · by_cases hd : O.DetA (.have_shapes P (.Env [] (env_vars env)) vs
+        (erase_params (O.resolve_params (env_types env) ps))) false
       · exact Or.inl (hqa _ _ hd)
       · exact Or.inr (hqa _ _ (hs hd))
-    · by_cases hd : O.DetA (.have_types P env vs (ground_params (O.resolve_params (env_types env) ps))) false
+    · by_cases hd : O.DetA (.have_types P (.Env [] (env_vars env)) vs
+        (erase_params (O.resolve_params (env_types env) ps))) false
       · exact Or.inl (hqa _ _ hd)
       · exact Or.inr (hqa _ _ (ha hd))
     · by_cases hd : O.DetA (.params_have_types P env vs ps) false
@@ -499,7 +503,7 @@ values of the parameter types. -/
 theorem hasType_pi {env : Env} {f : Value} {ps : List Param} {to : Ty} :
     HasType O P env f (.PiType ps to) ↔
       ∃ params body cenv, f = .ClosureV params body cenv ∧
-        admissible O P (.ClosureV params body cenv) = true ∧
+        admitted O P (O.resolve (env_types env) (.PiType ps to)) f = true ∧
         erase_all (O.resolve_all (env_types cenv) (param_types params)) =
           erase_params (O.resolve_params (env_types env) ps) ∧
         PiPartial O P env f ps to ∧ (Total P → PiTerminates O P env f ps) := by
@@ -510,7 +514,7 @@ theorem hasType_pi {env : Env} {f : Value} {ps : List Param} {to : Ty} :
     simp only [Oracle.rhsWith] at this
     cases f <;> try cases this
     simp only [Bool.and_eq_true, decide_eq_true_eq, Oracle.fillA_true] at this
-    exact ⟨_, _, _, rfl, this.1, this.2.1.1, this.2.1.2, this.2.2⟩
+    exact ⟨_, _, _, rfl, this.2.2, this.1.1, this.1.2, this.2.1⟩
   · rintro ⟨params, body, cenv, rfl, ha, he, h1, h2⟩
     refine Oracle.DetA.step fun qa hqa => ?_
     simp only [Oracle.rhsWith]
@@ -699,25 +703,28 @@ theorem piTerminates_closure (hO : O.Sound) {env : Env} {params ps : List Param}
 /-- Pi introduction, SystemFR's rule: a lambda whose body reduces at the result type on all
 values of the parameter types. The lambda's parameters and the type's are named alike, so that
 the body's environment is the one that interprets the result type. The semantics also types the
-result at the ground types, on the values of the ground parameter types where the body
+result at the erased types, on the values of the erased parameter types where the body
 returns. -/
 theorem hasType_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body : Expr} {to : Ty}
     (hids : param_ids params = param_ids ps)
     (herase : erase_all (O.resolve_all (env_types env) (param_types params)) =
       erase_params (O.resolve_params (env_types env) ps))
     (herased : ∀ vs bs r,
-      MayHaveTypes O P env vs (ground_params (O.resolve_params (env_types env) ps)) →
+      MayHaveTypes O P (.Env [] (env_vars env)) vs
+        (erase_params (O.resolve_params (env_types env) ps)) →
       bind_all (param_ids ps) vs = .Ok bs →
       EvalsH O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
-      HasType O P env r (ground (O.resolve (env_types env) to)))
+      HasType O P (.Env [] (env_vars env)) r (erase (O.resolve (env_types env) to)))
     (hshape : ∀ vs bs r,
-      MayHaveShapes O P env vs (ground_params (O.resolve_params (env_types env) ps)) →
+      MayHaveShapes O P (.Env [] (env_vars env)) vs
+        (erase_params (O.resolve_params (env_types env) ps)) →
       bind_all (param_ids ps) vs = .Ok bs →
       EvalsH O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
-      HasShape O P env r (ground (O.resolve (env_types env) to)))
+      HasShape O P (.Env [] (env_vars env)) r (erase (O.resolve (env_types env) to)))
     (hb : ∀ vs bs, ParamsMayHaveTypes O P env vs ps → bind_all (param_ids ps) vs = .Ok bs →
       Reduces O P (.Env (env_types env) (append_env bs (env_vars env))) body to)
-    (hadm : admissible O P (.ClosureV params body (capture env (.Lambda params body))) = true) :
+    (hadm : admitted O P (O.resolve (env_types env) (.PiType ps to))
+      (.ClosureV params body (capture env (.Lambda params body))) = true) :
     HasType O P env (.ClosureV params body (capture env (.Lambda params body))) (.PiType ps to) := by
   refine hasType_pi.mpr ⟨params, body, _, rfl, hadm, by rw [env_types_capture]; exact herase,
     fun vs fuel r bs hbs hr => ?_,
@@ -728,28 +735,32 @@ theorem hasType_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body
   obtain ⟨r', hr', ht⟩ := hb vs bs h hbs
   exact (EvalsH.eq_of_evals hO hev hr').symm ▸ ht
 
-/-- The closures that a lambda makes are admissible: function types range over admissible
-closures, so the rules for lambdas ask it. -/
-def LamAdmissible (O : Oracle) (P : Program) (params : List Param) (body : Expr) : Prop :=
-  ∀ env, admissible O P (.ClosureV params body (capture env (.Lambda params body))) = true
+/-- The closures that a lambda makes are admitted at the lambda's type `T`: function types range
+over admitted closures, so the rules for lambdas ask it. -/
+def LamAdmissible (O : Oracle) (P : Program) (params : List Param) (body : Expr) (T : Ty) : Prop :=
+  ∀ env, admitted O P (O.resolve (env_types env) T)
+    (.ClosureV params body (capture env (.Lambda params body))) = true
 
 theorem reduces_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body : Expr} {to : Ty}
     (hids : param_ids params = param_ids ps)
     (herase : erase_all (O.resolve_all (env_types env) (param_types params)) =
       erase_params (O.resolve_params (env_types env) ps))
     (herased : ∀ vs bs r,
-      MayHaveTypes O P env vs (ground_params (O.resolve_params (env_types env) ps)) →
+      MayHaveTypes O P (.Env [] (env_vars env)) vs
+        (erase_params (O.resolve_params (env_types env) ps)) →
       bind_all (param_ids ps) vs = .Ok bs →
       EvalsH O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
-      HasType O P env r (ground (O.resolve (env_types env) to)))
+      HasType O P (.Env [] (env_vars env)) r (erase (O.resolve (env_types env) to)))
     (hshape : ∀ vs bs r,
-      MayHaveShapes O P env vs (ground_params (O.resolve_params (env_types env) ps)) →
+      MayHaveShapes O P (.Env [] (env_vars env)) vs
+        (erase_params (O.resolve_params (env_types env) ps)) →
       bind_all (param_ids ps) vs = .Ok bs →
       EvalsH O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
-      HasShape O P env r (ground (O.resolve (env_types env) to)))
+      HasShape O P (.Env [] (env_vars env)) r (erase (O.resolve (env_types env) to)))
     (hb : ∀ vs bs, ParamsMayHaveTypes O P env vs ps → bind_all (param_ids ps) vs = .Ok bs →
       Reduces O P (.Env (env_types env) (append_env bs (env_vars env))) body to)
-    (hadm : admissible O P (.ClosureV params body (capture env (.Lambda params body))) = true) :
+    (hadm : admitted O P (O.resolve (env_types env) (.PiType ps to))
+      (.ClosureV params body (capture env (.Lambda params body))) = true) :
     Reduces O P env (.Lambda params body) (.PiType ps to) :=
   ⟨_, ⟨0, by rw [eval]⟩, hasType_lambda hO hids herase herased hshape hb hadm⟩
 

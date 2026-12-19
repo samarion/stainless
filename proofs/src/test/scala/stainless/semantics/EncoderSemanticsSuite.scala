@@ -142,7 +142,10 @@ class EncoderSemanticsSuite extends AnyFunSuite with InputUtils {
     def functions(using syms: Symbols): Map[Identifier, S.FunDef] =
       syms.functions.values.flatMap { fd =>
         current = scala.Some(fd)
-        expr(fd.fullBody).map(b => fd.id -> S.FunDef(fd.id, list(fd.tparams.map(_.id)), list(fd.params.map(_.id)), b))
+        // evaluation doesn't read the types of the functions
+        def ty(tp: Type): S.Type = tpe(tp).getOrElse(S.UnitType())
+        expr(fd.fullBody).map(b => fd.id -> S.FunDef(fd.id, list(fd.tparams.map(_.id)),
+          list(fd.params.map(_.id)), list(fd.params.map(vd => ty(vd.tpe))), ty(fd.returnType), b))
       }.toMap
 
     def program(fs: Map[Identifier, S.FunDef])(using syms: Symbols): S.Program = S.Program(
@@ -285,7 +288,11 @@ class EncoderSemanticsSuite extends AnyFunSuite with InputUtils {
     def has_shape(P: S.Program, env: S.Env, v: S.Value, t: S.Type): Boolean = throw Unsupported()
     def function_has_shape(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type], to: S.Type): Boolean = throw Unsupported()
     def pi_terminates(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param]): Boolean = throw Unsupported()
-    def admits(P: S.Program, v: S.Value): Boolean = throw Unsupported()
+    def admits(P: S.Program, t: S.Type, v: S.Value): Boolean = throw Unsupported()
+    def admissible(P: S.Program, t: S.Type, v: S.Value): Boolean = throw Unsupported()
+    def ctx_vars(ctx: S.List[S.Param], e: S.Expr): Boolean = throw Unsupported()
+    def eq_vars(cs: S.List[S.Constructor], ss: S.List[S.Sort], ctx: S.List[S.Param], e: S.Expr): Boolean =
+      throw Unsupported()
   }
 
   /** Values equal up to closures, whose bodies the encoder changes, and arrays, which the encoder

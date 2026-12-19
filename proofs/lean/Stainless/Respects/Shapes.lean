@@ -77,12 +77,14 @@ theorem sim_has_shape_shape (hO : O.Sound) (hV : RespectsValues O) {P : Program}
       intro ps b cta vars qs c ctb vars2 pairs hj hc; simp only [Oracle.rhsWith]
       obtain ⟨xs, ys, hxs, -, -⟩ := join_some hj
       have hf := ev_closure hj hc
-      refine Imp.and (Imp.of_eq (admissible_equiv hV hj hf))
+      refine Imp.and (Imp.of_eq (admitted_equiv hV hO ?_ hj hf))
         (Imp.and (Imp.of_eq ?_) (Hpos H ⟨rfl, hf, ⟨rho, _, h1⟩, ⟨rho, _, h2⟩⟩))
-      exact decide_iff (by
-        simp only [env_types]
-        rw [resolve_param_types hO, resolve_param_types hO, resolve_params_eq hV hO hxs,
-          resolve_all_eq' hV h1])
+      · simp only [env_types, resolve_function hO, erase, resolve_all_eq' hV h1,
+          resolve_type_eq hV h2]
+      · exact decide_iff (by
+          simp only [env_types]
+          rw [resolve_param_types hO, resolve_param_types hO, resolve_params_eq hV hO hxs,
+            resolve_all_eq' hV h1])
     all_goals other_shapes
   case ADTType s args =>
     unfold pair_shape at hg; split at hg <;> try cases hg
@@ -116,34 +118,36 @@ theorem sim_has_shape_shape (hO : O.Sound) (hV : RespectsValues O) {P : Program}
     apply eqv_elim _ _ hv <;> intros <;> exact Imp.refl _ _
   case PiType ps to =>
     unfold pair_shape at hg; split at hg <;> try cases hg
+    rename_i params2 to2
     obtain ⟨_, _, h1, h2, -⟩ := join_some hg
-    have e1 := ground_params_eq (resolve_params_eq hV hO h1)
-    have e2 := ground_eq (resolve_type_eq hV h2)
+    have e1 := resolve_params_eq hV hO h1
+    have e2 := resolve_type_eq hV h2
     apply eqv_elim _ _ hv
     case closure =>
       intro ps0 b cta vars qs0 c ctb vars2 pairs hj hc; simp only [Oracle.rhsWith]
       obtain ⟨xs, ys, hxs, -, -⟩ := join_some hj
       have hf := ev_closure hj hc
-      simp only [env_types] at e1 e2 ⊢
-      rw [e1, e2]
-      refine Imp.and (Imp.of_eq (admissible_equiv hV hj hf))
-        (Imp.and (Imp.of_eq ?_) (Hpos H ⟨rfl, hf, ⟨[], _, closed_ground_params _ _ _ _⟩,
-          ⟨[], _, closed_ground _ _ _ _⟩⟩))
+      have eT : erase (O.resolve ta (.PiType ps to)) = erase (O.resolve tb (.PiType params2 to2)) := by
+        simp only [resolve_pi hO, erase, e1, e2]
+      simp only [env_types, env_vars] at e1 e2 ⊢
+      simp only [e1, e2]
+      refine Imp.and (Imp.of_eq (admitted_equiv hV hO eT hj hf))
+        (Imp.and (Imp.of_eq ?_) (Hpos H ⟨rfl, hf, ⟨[], _, closedN_erase_params _ _⟩,
+          ⟨[], _, closedN_erase _ _⟩⟩))
       exact decide_iff (by
-        rw [resolve_param_types hO, resolve_param_types hO, resolve_params_eq hV hO hxs,
-          resolve_params_eq hV hO h1])
+        rw [resolve_param_types hO, resolve_param_types hO, resolve_params_eq hV hO hxs, e1])
     all_goals other_shapes
   case SigmaType ps to =>
     unfold pair_shape at hg; split at hg <;> try cases hg
     obtain ⟨_, _, h1, h2, -⟩ := join_some hg
-    have e1 := ground_params_eq (resolve_params_eq hV hO h1)
-    have e2 := ground_eq (resolve_type_eq hV h2)
+    have e1 := resolve_params_eq hV hO h1
+    have e2 := resolve_type_eq hV h2
     apply eqv_elim _ _ hv
     case tuple =>
       intro vs ws hvs; simp only [Oracle.rhsWith]
-      simp only [env_types] at e1 e2 ⊢
+      simp only [env_types, env_vars] at e1 e2 ⊢
       rw [e1, e2]
-      exact Hpos H ⟨rfl, hvs, [], _, closed_ground_sigma _ _ _ _ _⟩
+      exact Hpos H ⟨rfl, hvs, [], _, closedN_erase_sigma _ _ _⟩
     all_goals other_shapes
   all_goals
     unfold pair_shape at hg; split at hg <;> try cases hg

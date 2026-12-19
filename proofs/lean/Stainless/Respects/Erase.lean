@@ -3,11 +3,11 @@ import Stainless.Respects.Basic
 import Stainless.Resolve
 
 /-!
-# The resolution and grounding of types that match
+# The resolution and erasure of types that match
 
 Two types that match resolve to types with the same erasure (`resolve_type_eq`), as the oracle
-respects matching types, and so to the same ground types (`ground_eq`). A ground type has no free
-variable: it matches itself in all environments (`closed_ground`).
+respects matching types. An erased type has no free variable: it matches itself in the
+environment without type bindings (`closedN_erase`).
 -/
 
 namespace Stainless.Equivalent
@@ -52,74 +52,7 @@ theorem resolve_params_eq {ta tb : List TypeBinding} : ∀ {rho : List IdPair} {
 
 end
 
-/-! ## Grounding erased types -/
-
-theorem ground_all_append : ∀ (xs ys : List Ty),
-    ground_all (append_types xs ys) = append_types (ground_all xs) (ground_all ys)
-  | [], ys => by simp [append_types, ground_all]
-  | a :: xs, ys => by simp only [append_types, ground_all, ground_all_append xs ys]
-
-theorem ground_erase_list : ∀ (ts : List Ty), (∀ t ∈ ts, ground (erase t) = ground t) →
-    ground_all (erase_all ts) = ground_all ts
-  | [], _ => by simp [erase_all, ground_all]
-  | t :: ts, h => by
-    simp only [erase_all, ground_all, h t List.mem_cons_self,
-      ground_erase_list ts (fun a ha => h a (List.mem_cons_of_mem _ ha))]
-
-theorem ground_erase_params : ∀ (ps : List Param),
-    (∀ x t, Param.Param x t ∈ ps → ground (erase t) = ground t) →
-    ground_all (erase_params ps) = ground_params ps
-  | [], _ => by simp [erase_params, ground_all, ground_params]
-  | .Param x t :: ps, h => by
-    simp only [erase_params, ground_all, ground_params, h x t List.mem_cons_self,
-      ground_erase_params ps (fun y a ha => h y a (List.mem_cons_of_mem _ ha))]
-
-theorem ground_erase_k : ∀ s : Nat, ∀ t : Ty, sizeOf t < s → ground (erase t) = ground t := by
-  intro s
-  induction s with
-  | zero => intro t hs; omega
-  | succ s ih =>
-    intro t hs
-    have hl : ∀ ts : List Ty, sizeOf ts < s + 1 → ground_all (erase_all ts) = ground_all ts :=
-      fun ts hts => ground_erase_list ts fun a ha =>
-        ih a (by have := List.sizeOf_lt_of_mem ha; omega)
-    have hp : ∀ ps : List Param, sizeOf ps < s + 1 → ground_all (erase_params ps) = ground_params ps :=
-      fun ps hps => ground_erase_params ps fun x a ha => ih a (by have := param_size ha; omega)
-    cases t <;> simp only [erase] <;> (try simp at hs) <;> (try simp only [ground]; done)
-    case TupleType ts => simp only [ground, hl ts (by omega)]
-    case SetType a => simp only [ground, ih a (by omega)]
-    case BagType a => simp only [ground, ih a (by omega)]
-    case ArrayType a => simp only [ground, ih a (by omega)]
-    case MapType a b => simp only [ground, ih a (by omega), ih b (by omega)]
-    case FunctionType ts a => simp only [ground, hl ts (by omega), ih a (by omega)]
-    case ADTType n ts => simp only [ground, hl ts (by omega)]
-    case RefinementType x a p => simp only [ground]; exact ih a (by omega)
-    case PiType ps a => simp only [ground, hp ps (by omega), ih a (by omega)]
-    case SigmaType ps a =>
-      simp only [ground, ground_all_append, hp ps (by omega), ground_all, ih a (by omega)]
-
-theorem ground_erase (t : Ty) : ground (erase t) = ground t :=
-  ground_erase_k _ t (Nat.lt_succ_self _)
-
-theorem ground_erase_all (ts : List Ty) : ground_all (erase_all ts) = ground_all ts :=
-  ground_erase_list ts fun t _ => ground_erase t
-
-theorem ground_erase_params' (ps : List Param) : ground_all (erase_params ps) = ground_params ps :=
-  ground_erase_params ps fun _ t _ => ground_erase t
-
-/-- Types that erase alike are grounded alike. -/
-theorem ground_eq {a b : Ty} (h : erase a = erase b) : ground a = ground b := by
-  rw [← ground_erase a, h, ground_erase]
-
-theorem ground_all_eq {as bs : List Ty} (h : erase_all as = erase_all bs) :
-    ground_all as = ground_all bs := by
-  rw [← ground_erase_all as, h, ground_erase_all]
-
-theorem ground_params_eq {ps qs : List Param} (h : erase_params ps = erase_params qs) :
-    ground_params ps = ground_params qs := by
-  rw [← ground_erase_params' ps, h, ground_erase_params']
-
-/-! ## Ground types read no variable -/
+/-! ## Erased types read no variable -/
 
 /-- A type that matches itself in any type environments and under any pairing, pairing no free
 variable. -/
@@ -133,22 +66,22 @@ theorem closed_list : ∀ (ts : List Ty), (∀ t ∈ ts, Closed t) →
       closed_list ts (fun a ha => h a (List.mem_cons_of_mem _ ha)) ta tb rho, join_some_some,
       List.append_nil]
 
-theorem mem_ground_all : ∀ {ts : List Ty} {t : Ty}, t ∈ ground_all ts → ∃ a ∈ ts, t = ground a
-  | [], _, h => by simp [ground_all] at h
+theorem mem_erase_all : ∀ {ts : List Ty} {t : Ty}, t ∈ erase_all ts → ∃ a ∈ ts, t = erase a
+  | [], _, h => by simp [erase_all] at h
   | a :: ts, t, h => by
-    simp only [ground_all, List.mem_cons] at h
+    simp only [erase_all, List.mem_cons] at h
     rcases h with rfl | h
     · exact ⟨a, List.mem_cons_self, rfl⟩
-    · obtain ⟨b, hb, rfl⟩ := mem_ground_all h; exact ⟨b, List.mem_cons_of_mem _ hb, rfl⟩
+    · obtain ⟨b, hb, rfl⟩ := mem_erase_all h; exact ⟨b, List.mem_cons_of_mem _ hb, rfl⟩
 
-theorem mem_ground_params' : ∀ {ps : List Param} {t : Ty}, t ∈ ground_params ps →
-    ∃ x a, Param.Param x a ∈ ps ∧ t = ground a
-  | [], _, h => by simp [ground_params] at h
+theorem mem_erase_params' : ∀ {ps : List Param} {t : Ty}, t ∈ erase_params ps →
+    ∃ x a, Param.Param x a ∈ ps ∧ t = erase a
+  | [], _, h => by simp [erase_params] at h
   | .Param x a :: ps, t, h => by
-    simp only [ground_params, List.mem_cons] at h
+    simp only [erase_params, List.mem_cons] at h
     rcases h with rfl | h
     · exact ⟨x, a, List.mem_cons_self, rfl⟩
-    · obtain ⟨y, b, hb, rfl⟩ := mem_ground_params' h
+    · obtain ⟨y, b, hb, rfl⟩ := mem_erase_params' h
       exact ⟨y, b, List.mem_cons_of_mem _ hb, rfl⟩
 
 theorem mem_append_types' : ∀ {xs ys : List Ty} {t : Ty}, t ∈ append_types xs ys → t ∈ xs ∨ t ∈ ys
@@ -165,72 +98,96 @@ theorem closed_shape {t : Ty} (ht : ∀ x, t ≠ .TypeParameter x)
     (h : ∀ ta tb rho, pair_shape ta tb rho t t = some []) : Closed t := fun ta tb rho => by
   rw [pair_type_shape ht (not_bound ht)]; exact h ta tb rho
 
-theorem closed_ground_k : ∀ s : Nat, ∀ t : Ty, sizeOf t < s → Closed (ground t) := by
+/-- A type that matches itself without type bindings and under any pairing, pairing no free
+variable. -/
+def ClosedN (t : Ty) : Prop := ∀ rho, pair_type [] [] rho t t = some []
+
+theorem closedN_list : ∀ (ts : List Ty), (∀ t ∈ ts, ClosedN t) →
+    ∀ rho, pair_types [] [] rho ts ts = some []
+  | [], _, _ => by simp [pair_types]
+  | t :: ts, h, rho => by
+    simp only [pair_types, h t List.mem_cons_self rho,
+      closedN_list ts (fun a ha => h a (List.mem_cons_of_mem _ ha)) rho, join_some_some,
+      List.append_nil]
+
+theorem closedN_shape {t : Ty} (h : ∀ rho, pair_shape [] [] rho t t = some []) : ClosedN t :=
+  fun rho => by
+    rw [pair_type_unfold]
+    have hb : bound [] t = false := by cases t <;> simp [bound, lookup_type]
+    rw [ite_cond_eq_false _ _ (by simp [hb]), ite_cond_eq_false _ _ (by simp [hb])]
+    exact h rho
+
+/-- An erased type reads no variable. -/
+theorem closedN_erase_k : ∀ s : Nat, ∀ t : Ty, sizeOf t < s → ClosedN (erase t) := by
   intro s
   induction s with
   | zero => intro t hs; omega
   | succ s ih =>
     intro t hs
-    have hall : ∀ ts : List Ty, sizeOf ts < s + 1 → ∀ t ∈ ground_all ts, Closed t :=
+    have hall : ∀ ts : List Ty, sizeOf ts < s + 1 → ∀ t ∈ erase_all ts, ClosedN t :=
       fun ts hts t ht => by
-        obtain ⟨a, ha, rfl⟩ := mem_ground_all ht
+        obtain ⟨a, ha, rfl⟩ := mem_erase_all ht
         exact ih a (by have := List.sizeOf_lt_of_mem ha; omega)
-    have hpar : ∀ ps : List Param, sizeOf ps < s + 1 → ∀ t ∈ ground_params ps, Closed t :=
+    have hpar : ∀ ps : List Param, sizeOf ps < s + 1 → ∀ t ∈ erase_params ps, ClosedN t :=
       fun ps hps t ht => by
-        obtain ⟨x, a, ha, rfl⟩ := mem_ground_params' ht
+        obtain ⟨x, a, ha, rfl⟩ := mem_erase_params' ht
         exact ih a (by have := param_size ha; omega)
     cases t <;> (try simp at hs)
-    case RefinementType x a p => simp only [ground]; exact ih a (by omega)
-    all_goals simp only [ground]
-    all_goals refine closed_shape (fun _ h => by cases h) fun ta tb rho => ?_
+    case RefinementType x a p => simp only [erase]; exact ih a (by omega)
+    all_goals simp only [erase]
+    all_goals refine closedN_shape fun rho => ?_
     all_goals first
       | (simp [pair_shape, pairs_if]; done)
       | skip
-    case TupleType ts => simp only [pair_shape]; exact closed_list _ (hall ts (by omega)) ta tb rho
-    case SetType a => simp only [pair_shape]; exact ih a (by omega) ta tb rho
-    case BagType a => simp only [pair_shape]; exact ih a (by omega) ta tb rho
-    case ArrayType a => simp only [pair_shape]; exact ih a (by omega) ta tb rho
+    case TupleType ts => simp only [pair_shape]; exact closedN_list _ (hall ts (by omega)) rho
+    case SetType a => simp only [pair_shape]; exact ih a (by omega) rho
+    case BagType a => simp only [pair_shape]; exact ih a (by omega) rho
+    case ArrayType a => simp only [pair_shape]; exact ih a (by omega) rho
     case MapType a b =>
-      simp only [pair_shape, ih a (by omega) ta tb rho, ih b (by omega) ta tb rho,
+      simp only [pair_shape, ih a (by omega) rho, ih b (by omega) rho,
         join_some_some, List.append_nil]
     case FunctionType ts a =>
-      simp only [pair_shape, closed_list _ (hall ts (by omega)) ta tb rho,
-        ih a (by omega) ta tb rho, join_some_some, List.append_nil]
+      simp only [pair_shape, closedN_list _ (hall ts (by omega)) rho,
+        ih a (by omega) rho, join_some_some, List.append_nil]
     case ADTType n ts =>
-      simp only [pair_shape, closed_list _ (hall ts (by omega)) ta tb rho, pairs_if, decide_true,
+      simp only [pair_shape, closedN_list _ (hall ts (by omega)) rho, pairs_if, decide_true,
         dite_true, join_some_some, List.append_nil]
     case PiType ps a =>
-      simp only [pair_shape, closed_list _ (hpar ps (by omega)) ta tb rho,
-        ih a (by omega) ta tb rho, join_some_some, List.append_nil]
+      simp only [pair_shape, closedN_list _ (hpar ps (by omega)) rho,
+        ih a (by omega) rho, join_some_some, List.append_nil]
     case SigmaType ps a =>
       simp only [pair_shape]
-      refine closed_list _ (fun t ht => ?_) ta tb rho
+      refine closedN_list _ (fun t ht => ?_) rho
       rcases mem_append_types' ht with h | h
       · exact hpar ps (by omega) t h
       · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
         subst h; exact ih a (by omega)
 
-theorem closed_ground (t : Ty) : Closed (ground t) := closed_ground_k _ t (Nat.lt_succ_self _)
+theorem closedN_erase (t : Ty) : ClosedN (erase t) := closedN_erase_k _ t (Nat.lt_succ_self _)
 
-theorem closed_ground_all (ts : List Ty) (ta tb : List TypeBinding) (rho : List IdPair) :
-    pair_types ta tb rho (ground_all ts) (ground_all ts) = some [] :=
-  closed_list _ (fun t ht => by obtain ⟨a, -, rfl⟩ := mem_ground_all ht; exact closed_ground a)
-    ta tb rho
+theorem closedN_erase_all (ts : List Ty) (rho : List IdPair) :
+    pair_types [] [] rho (erase_all ts) (erase_all ts) = some [] :=
+  closedN_list _ (fun t ht => by obtain ⟨a, -, rfl⟩ := mem_erase_all ht; exact closedN_erase a) rho
 
-theorem closed_ground_params (ps : List Param) (ta tb : List TypeBinding) (rho : List IdPair) :
-    pair_types ta tb rho (ground_params ps) (ground_params ps) = some [] :=
-  closed_list _ (fun t ht => by
-    obtain ⟨_, a, -, rfl⟩ := mem_ground_params' ht; exact closed_ground a) ta tb rho
+theorem closedN_erase_params (ps : List Param) (rho : List IdPair) :
+    pair_types [] [] rho (erase_params ps) (erase_params ps) = some [] :=
+  closedN_list _ (fun t ht => by
+    obtain ⟨_, a, -, rfl⟩ := mem_erase_params' ht; exact closedN_erase a) rho
 
-theorem closed_ground_sigma (ps : List Param) (a : Ty) (ta tb : List TypeBinding)
-    (rho : List IdPair) :
-    pair_types ta tb rho (append_types (ground_params ps) [ground a])
-      (append_types (ground_params ps) [ground a]) = some [] := by
-  refine closed_list _ (fun t ht => ?_) ta tb rho
+theorem closedN_erase_sigma (ps : List Param) (a : Ty) (rho : List IdPair) :
+    pair_types [] [] rho (append_types (erase_params ps) [erase a])
+      (append_types (erase_params ps) [erase a]) = some [] := by
+  refine closedN_list _ (fun t ht => ?_) rho
   rcases mem_append_types' ht with h | h
-  · obtain ⟨_, b, -, rfl⟩ := mem_ground_params' h; exact closed_ground b
+  · obtain ⟨_, b, -, rfl⟩ := mem_erase_params' h; exact closedN_erase b
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-    subst h; exact closed_ground a
+    subst h; exact closedN_erase a
+
+theorem closedN_erase_fn (ps : List Param) (a : Ty) (rho : List IdPair) :
+    pair_type [] [] rho (.FunctionType (erase_params ps) (erase a))
+      (.FunctionType (erase_params ps) (erase a)) = some [] := by
+  have := closedN_erase (.PiType ps a) rho
+  simpa only [erase] using this
 
 /-- A match without pairs holds in all environments. -/
 theorem G.closed {v1 v2 : List Binding} {a : Option (List IdPair)} (h : a = Option.some []) :

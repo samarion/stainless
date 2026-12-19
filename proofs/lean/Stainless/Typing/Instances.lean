@@ -15,8 +15,8 @@ a value of the result type with the type arguments for the type parameters
 (`reduces_call_instance`): SystemFR's rule for the application of a type abstraction.
 
 A type parameter of the function matches the type argument that it is bound to (`pair_of_arg`,
-`pair_to_arg`), where the type argument is ground: it has no refinement and no type parameter,
-so it pairs no variables, whatever the environments.
+`pair_to_arg`), where the type argument is closed (`Closed`): it matches itself pairing no
+variables, whatever the environments, and isn't a type parameter.
 -/
 
 namespace Stainless.Typing
@@ -38,28 +38,27 @@ theorem hasType_pair_closed (hO : O.Sound) (hV : RespectsValues O) {ta tb : List
     (ht : HasType O P (.Env ta v1) v t) : HasType O P (.Env tb v2) v u :=
   hasType_pair hO hV ⟨[], G.closed h⟩ ht
 
-theorem ground_not_tp {u : Ty} (hu : ground u = u) (x : Id) : u ≠ .TypeParameter x := by
-  rintro rfl; simp [ground] at hu
-
-/-- A type parameter of the callee matches the ground type argument that it is bound to. -/
+/-- A type parameter of the callee matches the closed type argument that it is bound to. -/
 theorem pair_of_arg {tys tenv : List TypeBinding} {x a : Id} {u : Ty}
-    (hl : lookup_type tys x = some (.TypeBinding a u tenv)) (hu : ground u = u) :
+    (hl : lookup_type tys x = some (.TypeBinding a u tenv)) (hu : Closed u)
+    (hnt : ∀ y, u ≠ .TypeParameter y) :
     pair_type tys tenv [] (.TypeParameter x) u = some [] := by
   rw [pair_type_unfold, if_pos (bound_iff.2 ⟨_, _, _, hl⟩), if_neg (by
-    rw [not_bound (ground_not_tp hu)]; simp), unfold_left_eq, hl]
+    rw [not_bound hnt]; simp), unfold_left_eq, hl]
   dsimp only
-  rw [← hu, closed_ground u tenv tenv []]
+  rw [hu tenv tenv []]
   rfl
 
-/-- A ground type argument matches the type parameter of the callee that is bound to it. -/
+/-- A closed type argument matches the type parameter of the callee that is bound to it. -/
 theorem pair_to_arg {tys tenv : List TypeBinding} {x a : Id} {u : Ty}
-    (hl : lookup_type tys x = some (.TypeBinding a u tenv)) (hu : ground u = u) :
+    (hl : lookup_type tys x = some (.TypeBinding a u tenv)) (hu : Closed u)
+    (hnt : ∀ y, u ≠ .TypeParameter y) :
     pair_type tenv tys [] u (.TypeParameter x) = some [] := by
-  rw [pair_type_unfold, not_bound (ground_not_tp hu)]
+  rw [pair_type_unfold, not_bound hnt]
   simp only [Bool.false_eq_true, if_false]
   rw [if_pos (bound_iff.2 ⟨_, _, _, hl⟩), unfold_right_eq, hl]
   dsimp only
-  rw [← hu, closed_ground u tenv tenv []]
+  rw [hu tenv tenv []]
   rfl
 
 /-- A call whose arguments evaluate returns a value of a type that its result type matches, with

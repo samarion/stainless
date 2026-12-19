@@ -76,18 +76,18 @@ theorem sim_function_has_type (hV : RespectsValues O) {P : Program} {env : Env} 
     (fun vs fuel r hr => apply_fw hV HG.fw fuel hf (values_refl' vs) hr)
     (fun vs fuel r' hr => apply_bw hV HG.bw fuel hf (values_refl' vs) hr)
     (fun vs fuel r r' hrr => ?_)
-  have e1 := ground_all_eq (resolve_all_eq' hV hxs)
-  have e2 := ground_eq (resolve_type_eq hV hys)
-  simp only [env_types] at e1 e2 ⊢
+  have e1 := resolve_all_eq' hV hxs
+  have e2 := resolve_type_eq hV hys
+  simp only [env_types, env_vars] at e1 e2 ⊢
   rw [e1, e2]
   exact Imp.and
     (Imp.or
-      (Imp.not (Hn H rfl ⟨rfl, values_refl' vs, [], [], closed_ground_all _ _ _ _⟩))
-      (Hp H rfl ⟨rfl, hrr, [], [], closed_ground _ _ _ _⟩))
+      (Imp.not (Hn H rfl ⟨rfl, values_refl' vs, [], [], closedN_erase_all _ _⟩))
+      (Hp H rfl ⟨rfl, hrr, [], [], closedN_erase _ _⟩))
     (Imp.and
     (Imp.or
-      (Imp.not (Hn H rfl ⟨rfl, values_refl' vs, [], G.closed (closed_ground_all _ _ _ _)⟩))
-      (Hp H rfl ⟨rfl, hrr, [], G.closed (closed_ground _ _ _ _)⟩))
+      (Imp.not (Hn H rfl ⟨rfl, values_refl' vs, [], G.closed (closedN_erase_all _ _)⟩))
+      (Hp H rfl ⟨rfl, hrr, [], G.closed (closedN_erase _ _)⟩))
     (Imp.or (Imp.not (Hn H rfl ⟨rfl, values_refl' vs, r1, xs, hxs, hrx⟩))
       (Hp H rfl ⟨rfl, hrr, r2, ys, hys, hry⟩)))
 
@@ -139,33 +139,33 @@ theorem sim_pi_has_type (hO : O.Sound) (hV : RespectsValues O) {P : Program} {en
   obtain ⟨xs, hxs, hrx⟩ := hg'.1
   obtain ⟨ys, hys, hry⟩ := hg'.2
   have hl := params_length hxs
-  have e1 := ground_params_eq (resolve_params_eq hV hO hxs)
-  have e2 := ground_eq (resolve_type_eq hV hys)
+  have e1 := resolve_params_eq hV hO hxs
+  have e2 := resolve_type_eq hV hys
   have core : ∀ (vs : List Value) (r r' : Value) (bs bs' : List Binding), EV r r' →
       bind_all (param_ids ps) vs = .Ok bs → bind_all (param_ids qs) vs = .Ok bs' →
       Imp d
-        (((!qa (.have_shapes P (.Env tys v1) vs (ground_params (O.resolve_params tys ps)))) ||
-            qa (.has_shape P (.Env tys v1) r (ground (O.resolve tys to)))) &&
-          (((!qa (.have_types P (.Env tys v1) vs (ground_params (O.resolve_params tys ps)))) ||
-            qa (.has_type P (.Env tys v1) r (ground (O.resolve tys to)))) &&
+        (((!qa (.have_shapes P (.Env [] v1) vs (erase_params (O.resolve_params tys ps)))) ||
+            qa (.has_shape P (.Env [] v1) r (erase (O.resolve tys to)))) &&
+          (((!qa (.have_types P (.Env [] v1) vs (erase_params (O.resolve_params tys ps)))) ||
+            qa (.has_type P (.Env [] v1) r (erase (O.resolve tys to)))) &&
           ((!qa (.params_have_types P (.Env tys v1) vs ps)) ||
             qa (.has_type P (.Env tys (append_env bs v1)) r to))))
-        (((!qa' (.have_shapes P (.Env tys' v2) vs (ground_params (O.resolve_params tys' qs)))) ||
-            qa' (.has_shape P (.Env tys' v2) r' (ground (O.resolve tys' to')))) &&
-          (((!qa' (.have_types P (.Env tys' v2) vs (ground_params (O.resolve_params tys' qs)))) ||
-            qa' (.has_type P (.Env tys' v2) r' (ground (O.resolve tys' to')))) &&
+        (((!qa' (.have_shapes P (.Env [] v2) vs (erase_params (O.resolve_params tys' qs)))) ||
+            qa' (.has_shape P (.Env [] v2) r' (erase (O.resolve tys' to')))) &&
+          (((!qa' (.have_types P (.Env [] v2) vs (erase_params (O.resolve_params tys' qs)))) ||
+            qa' (.has_type P (.Env [] v2) r' (erase (O.resolve tys' to')))) &&
           ((!qa' (.params_have_types P (.Env tys' v2) vs qs)) ||
             qa' (.has_type P (.Env tys' (append_env bs' v2)) r' to')))) := by
     intro vs r r' bs bs' hrr hb1 hb2
     rw [e1, e2]
     exact Imp.and
       (Imp.or
-        (Imp.not (Hn H rfl ⟨rfl, values_refl' vs, [], [], closed_ground_params _ _ _ _⟩))
-        (Hp H rfl ⟨rfl, hrr, [], [], closed_ground _ _ _ _⟩))
+        (Imp.not (Hn H rfl ⟨rfl, values_refl' vs, [], [], closedN_erase_params _ _⟩))
+        (Hp H rfl ⟨rfl, hrr, [], [], closedN_erase _ _⟩))
       (Imp.and
       (Imp.or
-        (Imp.not (Hn H rfl ⟨rfl, values_refl' vs, [], G.closed (closed_ground_params _ _ _ _)⟩))
-        (Hp H rfl ⟨rfl, hrr, [], G.closed (closed_ground _ _ _ _)⟩))
+        (Imp.not (Hn H rfl ⟨rfl, values_refl' vs, [], G.closed (closedN_erase_params _ _)⟩))
+        (Hp H rfl ⟨rfl, hrr, [], G.closed (closedN_erase _ _)⟩))
       (Imp.or (Imp.not (Hn H rfl ⟨rfl, values_refl' vs, rho, hg'.1⟩))
         (Hp H rfl ⟨rfl, hrr, _, ys, hys,
           hry.binds ps qs vs vs bs bs' hb1 hb2 (values_refl' vs)⟩)))
