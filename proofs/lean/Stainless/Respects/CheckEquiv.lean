@@ -1310,7 +1310,7 @@ theorem ev_ve_k : ∀ n v w, sizeOf v < n → EV v w → CVE O P gt v w
   | n + 1, v, w, hs, h => by
     have IH := ev_ve_k n
     revert hs
-    refine eqv_elim (motive := fun v w => sizeOf v < n + 1 → CVE O P gt v w) v w h ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+    refine eqv_elim (motive := fun v w => sizeOf v < n + 1 → CVE O P gt v w) v w h ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
     · intro v _ _; exact ⟨rfl, fun _ => rfl⟩
     · intro vs ws hvs hs
       simp only [Value.TupleV.sizeOf_spec] at hs
@@ -1394,6 +1394,10 @@ theorem ev_ve_k : ∀ n v w, sizeOf v < n → EV v w → CVE O P gt v w
           | none => rw [cn.2 h2] at h1; cases h1
           | some C2 =>
             simp only [ctx_vars_pair hm (crel C1 C2 h1 h2), cck]
+    · intro t u op l l2 r r2 he _ _ _
+      refine ⟨by simp only [value_type, he], vc_lift fun t hnr => ?_⟩
+      cases t <;> (try simp only [value_checks]) <;> (try simp [base_value])
+      all_goals exact absurd rfl (hnr _ _ _)
 
 /-- Equivalent values have one type and check alike, as far as the check goes. -/
 theorem ev_ve {v w : Value} (h : EV v w) : CVE O P gt v w :=
