@@ -91,7 +91,7 @@ class GenCSuite extends AnyFunSuite with inox.ResourceUtils with InputUtils with
       assert(exitCode == 0, "gcc failed with output:\n" + std.mkString("\n"))
       // The header must also be usable on its own by C clients, which the compilation of the C
       // file does not check as its definitions come after the inclusion of the header.
-      val gccHeader = s"gcc -fsyntax-only -x c $hFile"
+      val gccHeader = s"$gccC99 -fsyntax-only -x c $hFile"
       ctx.reporter.info(s"Running: $gccHeader")
       val (stdHeader, exitCodeHeader) = runCommand(gccHeader)
       assert(exitCodeHeader == 0, "gcc failed on the header alone with output:\n" + stdHeader.mkString("\n"))
@@ -102,7 +102,9 @@ class GenCSuite extends AnyFunSuite with inox.ResourceUtils with InputUtils with
     test(s"Checking that ${file.split("/").last} has tail recursive function rewritten as loop") {
       val cFile = file.replace(".scala", ".c")
       val cCode = Files.readAllLines(Paths.get(cFile)).toArray.mkString
-      assert(cCode.contains("goto"), "Should contain a goto statement")
+      // A guarded loop falls through to its next iteration without any
+      // jump. Tests/tailrec.sh also checks the actual SIR and TIR bodies.
+      assert(cCode.contains("while ("), "Expected a loop after tail recursion elimination")
     }
   }
 
