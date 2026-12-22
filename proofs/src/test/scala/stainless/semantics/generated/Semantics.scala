@@ -3696,6 +3696,22 @@ object Semantics {
         case Cons(c, rest) => (((BigInt(0) <= c) && (c <= BigInt(196607))) && valid_chars(rest))
       })
 
+    def fp_format(e: BigInt, s: BigInt): Boolean =
+      ((BigInt(1) <= e) && (BigInt(2) <= s))
+
+    def fp_bits_ok(e: BigInt, s: BigInt, x: BigInt): Boolean =
+      (fp_format(e, s) && ((BigInt(0) <= x) && (x < pow2((e + s)))))
+
+    def value_in_range(v: Value): Boolean =
+      ((v) match {
+        case CharV(c) => ((BigInt(0) <= c) && (c < BigInt(65536)))
+        case RealV(n, d) => ((BigInt(0) < d) && (gcd(abs(n), d) == BigInt(1)))
+        case StringV(cs) => valid_chars(cs)
+        case BVV(_, w, x) => ((BigInt(0) < w) && ((BigInt(0) <= x) && (x < pow2(w))))
+        case FPV(e, s, x) => (fp_bits_ok(e, s, x) && (fp_canonical(e, s, x) == x))
+        case _ => true
+      })
+
     def distinct_values(v_P: Program, fuel: BigInt, xs: List[Value]): Result[Boolean] =
       ((xs) match {
         case Nil() => Ok(true)
@@ -3724,6 +3740,28 @@ object Semantics {
       ((xs) match {
         case Nil() => Nil()
         case Cons(MapEntry(k, _), rest) => Cons(k, map_keys(rest))
+      })
+
+    def eq_prim(v: Value): Boolean =
+      ((v) match {
+        case IntV(_) => true
+        case BoolV(_) => true
+        case RealV(_, _) => true
+        case BVV(_, _, _) => true
+        case StringV(_) => true
+        case _ => false
+      })
+
+    def mem_value(v: Value, xs: List[Value]): Boolean =
+      ((xs) match {
+        case Nil() => false
+        case Cons(y, rest) => ((v == y) || mem_value(v, rest))
+      })
+
+    def prims_distinct(xs: List[Value]): Boolean =
+      ((xs) match {
+        case Nil() => true
+        case Cons(x, rest) => ((!(eq_prim(x)) || !(mem_value(x, rest))) && prims_distinct(rest))
       })
 
     /** `has-shape` in the semantics, which quantifies over values: an oracle gives it. */
@@ -3908,10 +3946,22 @@ object Semantics {
         case _ => None()
       })
 
+    def same_arity(xs: List[Id], ts: List[Type]): Boolean =
+      ((xs) match {
+        case Nil() => ((ts) match {
+            case Nil() => true
+            case _ => false
+          })
+        case Cons(_, rest) => ((ts) match {
+            case Nil() => false
+            case Cons(_, more) => same_arity(rest, more)
+          })
+      })
+
     def field_types(cs: List[Constructor], ss: List[Sort], s: Id, tps: List[Type], c: Id): Option[List[Type]] =
       ((lookup_ctor(cs, c)) match {
         case Ok(Constructor(_, s2, fields)) => ((lookup_sort(ss, s)) match {
-            case Ok(Sort(_, tparams, _, _)) => (if ((s2 == s)) {
+            case Ok(Sort(_, tparams, _, _)) => (if (((s2 == s) && same_arity(tparams, tps))) {
                 Some(subst_types(zip_params(tparams, tps), param_types(fields)))
               } else {
                 None()
@@ -4194,11 +4244,27 @@ object Semantics {
                 case Some(ADTType(s, tps)) => selector_type(cs, ss, s, tps, sel)
                 case _ => None()
               })
-            case CharLiteral(_) => Some(CharType())
-            case BVLiteral(sg, w, _) => Some(BVType(sg, w))
+            case CharLiteral(c) => (if (value_in_range(CharV(c))) {
+                Some(CharType())
+              } else {
+                None()
+              })
+            case BVLiteral(sg, w, x) => (if (value_in_range(BVV(sg, w, x))) {
+                Some(BVType(sg, w))
+              } else {
+                None()
+              })
             case FractionLiteral(_, _) => Some(RealType())
-            case FPLiteral(ex, m, _) => Some(FPType(ex, m))
-            case StringLiteral(_) => Some(StringType())
+            case FPLiteral(ex, m, x) => (if (fp_bits_ok(ex, m, x)) {
+                Some(FPType(ex, m))
+              } else {
+                None()
+              })
+            case StringLiteral(cs) => (if (value_in_range(StringV(cs))) {
+                Some(StringType())
+              } else {
+                None()
+              })
             case RoundNearestTiesToEven() => Some(RoundingModeType())
             case RoundNearestTiesToAway() => Some(RoundingModeType())
             case RoundTowardPositive() => Some(RoundingModeType())
@@ -4239,11 +4305,19 @@ object Semantics {
             case FPIsNormal(a) => boolean_of(scalar_1(type_of(v_P, gt, sub, ctx, a)))
             case FPIsSubnormal(a) => boolean_of(scalar_1(type_of(v_P, gt, sub, ctx, a)))
             case BVNarrowingCast(a, w) => ((type_of(v_P, gt, sub, ctx, a)) match {
-                case Some(BVType(sg, _)) => Some(BVType(sg, w))
+                case Some(BVType(sg, _)) => (if ((BigInt(0) < w)) {
+                    Some(BVType(sg, w))
+                  } else {
+                    None()
+                  })
                 case _ => None()
               })
             case BVWideningCast(a, w) => ((type_of(v_P, gt, sub, ctx, a)) match {
-                case Some(BVType(sg, _)) => Some(BVType(sg, w))
+                case Some(BVType(sg, _)) => (if ((BigInt(0) < w)) {
+                    Some(BVType(sg, w))
+                  } else {
+                    None()
+                  })
                 case _ => None()
               })
             case BVUnsignedToSigned(a) => ((type_of(v_P, gt, sub, ctx, a)) match {
@@ -4258,7 +4332,7 @@ object Semantics {
                 case Some(BVType(_, _)) => Some(IntegerType())
                 case _ => None()
               })
-            case IntToBV(w, sg, a) => (if (is_type(IntegerType(), type_of(v_P, gt, sub, ctx, a))) {
+            case IntToBV(w, sg, a) => (if (((BigInt(0) < w) && is_type(IntegerType(), type_of(v_P, gt, sub, ctx, a)))) {
                 Some(BVType(sg, w))
               } else {
                 None()
@@ -4313,17 +4387,17 @@ object Semantics {
               } else {
                 None()
               })
-            case FPCast(ex, m, r, a) => (if ((is_type(RoundingModeType(), type_of(v_P, gt, sub, ctx, r)) && is_some_type(scalar_1(type_of(v_P, gt, sub, ctx, a))))) {
+            case FPCast(ex, m, r, a) => (if ((fp_format(ex, m) && (is_type(RoundingModeType(), type_of(v_P, gt, sub, ctx, r)) && is_some_type(scalar_1(type_of(v_P, gt, sub, ctx, a)))))) {
                 Some(FPType(ex, m))
               } else {
                 None()
               })
-            case FPFromBinary(ex, m, a) => (if (is_some_type(scalar_1(type_of(v_P, gt, sub, ctx, a)))) {
+            case FPFromBinary(ex, m, a) => (if ((fp_format(ex, m) && is_some_type(scalar_1(type_of(v_P, gt, sub, ctx, a))))) {
                 Some(FPType(ex, m))
               } else {
                 None()
               })
-            case FPToBV(w, sg, r, a) => (if ((is_type(RoundingModeType(), type_of(v_P, gt, sub, ctx, r)) && is_some_type(scalar_1(type_of(v_P, gt, sub, ctx, a))))) {
+            case FPToBV(w, sg, r, a) => (if (((BigInt(0) < w) && (is_type(RoundingModeType(), type_of(v_P, gt, sub, ctx, r)) && is_some_type(scalar_1(type_of(v_P, gt, sub, ctx, a)))))) {
                 Some(BVType(sg, w))
               } else {
                 None()
@@ -4814,9 +4888,9 @@ object Semantics {
             case _ => false
           })
         case ADTType(s, tps) => ((v) match {
-            case ADTV(c, _, xs) => ((v_P) match {
+            case ADTV(c, vtps, xs) => ((v_P) match {
                 case Program(_, cs, ss, _, _, _) => ((field_types(cs, ss, s, tps, c)) match {
-                    case Some(fs) => values_check(v_P, gt, erase_all(fs), xs)
+                    case Some(fs) => ((vtps == erase_all(tps)) && values_check(v_P, gt, erase_all(fs), xs))
                     case None() => false
                   })
               })
@@ -4830,7 +4904,7 @@ object Semantics {
             case _ => false
           })
         case SetType(u) => ((v) match {
-            case SetV(_, xs) => all_check(v_P, gt, u, xs)
+            case SetV(st, xs) => (((erase(st) == erase(u)) && prims_distinct(xs)) && all_check(v_P, gt, u, xs))
             case _ => false
           })
         case BagType(u) => ((v) match {
@@ -4838,7 +4912,7 @@ object Semantics {
             case _ => false
           })
         case MapType(k, w) => ((v) match {
-            case MapV(_, _, xs, d) => (map_check(v_P, gt, k, w, xs) && value_checks(v_P, gt, w, d))
+            case MapV(kt, wt, xs, d) => ((((erase(kt) == erase(k)) && (erase(wt) == erase(w))) && prims_distinct(map_keys(xs))) && (map_check(v_P, gt, k, w, xs) && value_checks(v_P, gt, w, d)))
             case _ => false
           })
         case RefinementType(_, u, _) => value_checks(v_P, gt, u, v)
@@ -4849,7 +4923,7 @@ object Semantics {
               })
             case _ => false
           })
-        case _ => base_value(t, v)
+        case _ => (base_value(t, v) && value_in_range(v))
       })
 
     def values_check(v_P: Program, gt: List[Instance], ts: List[Type], vs: List[Value]): Boolean =

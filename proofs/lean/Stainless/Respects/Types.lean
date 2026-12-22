@@ -29,15 +29,6 @@ theorem bag_elems_ev : ∀ {xs ys : List BagEntry}, EB xs ys → EVs (bag_elems 
     simp only [bag_elems, EVs, values_cons, Bool.and_eq_true]
     exact ⟨h.1.2, bag_elems_ev h.2⟩
 
-theorem map_keys_ev : ∀ {xs ys : List MapEntry}, EM xs ys → EVs (map_keys xs) (map_keys ys)
-  | [], [], _ => by simp [map_keys, EVs]
-  | [], _ :: _, h => by simp [EM] at h
-  | ⟨_, _⟩ :: _, [], h => by simp [EM] at h
-  | ⟨k, x⟩ :: xs, ⟨l, y⟩ :: ys, h => by
-    simp only [EM, map_cons, Bool.and_eq_true] at h
-    simp only [map_keys, EVs, values_cons, Bool.and_eq_true]
-    exact ⟨h.1.1, map_keys_ev h.2⟩
-
 theorem decide_iff {p q : Prop} {_ : Decidable p} {_ : Decidable q} (h : p ↔ q) :
     decide p = decide q := by
   by_cases hp : p <;> simp [hp, h.symm]

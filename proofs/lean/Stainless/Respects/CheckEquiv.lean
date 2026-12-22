@@ -1259,6 +1259,52 @@ theorem vs_rel {n : Nat} (IH : ∀ v w, sizeOf v < n → EV v w → CVE O P gt v
       | cons t ts => rw [values_check, values_check, h1.2, h2.2.1]
     · rw [all_check, all_check, h1.2, h2.2.2]
 
+/-- Equivalent values are both or neither values that equality compares as values, and then the
+same. -/
+theorem ev_prim {v w : Value} (h : EV v w) : eq_prim v = eq_prim w ∧ (eq_prim v = true → v = w) := by
+  cases v with
+  | ClosureV ps b env => cases env; cases w <;> simp_all [EV, equiv_value, eq_prim]
+  | PropV e env => cases env; cases w <;> simp_all [EV, equiv_value, eq_prim]
+  | _ => cases w <;> simp_all [EV, equiv_value, eq_prim]
+
+theorem mem_value_ev {x : Value} (hx : eq_prim x = true) :
+    ∀ xs ys : List Value, EVs xs ys → mem_value x xs = mem_value x ys
+  | [], [], _ => rfl
+  | [], _ :: _, h => by simp [EVs] at h
+  | _ :: _, [], h => by simp [EVs] at h
+  | a :: xs, b :: ys, h => by
+    simp only [EVs, values_cons, Bool.and_eq_true] at h
+    have hab := ev_prim h.1
+    rw [mem_value, mem_value, mem_value_ev hx xs ys h.2]
+    congr 1
+    by_cases ha : eq_prim a = true
+    · rw [hab.2 ha]
+    · have hb : eq_prim b ≠ true := by rw [← hab.1]; exact ha
+      have h1 : x ≠ a := fun e => ha (e ▸ hx)
+      have h2 : x ≠ b := fun e => hb (e ▸ hx)
+      simp [h1, h2]
+
+theorem prims_distinct_ev : ∀ xs ys : List Value, EVs xs ys → prims_distinct xs = prims_distinct ys
+  | [], [], _ => rfl
+  | [], _ :: _, h => by simp [EVs] at h
+  | _ :: _, [], h => by simp [EVs] at h
+  | a :: xs, b :: ys, h => by
+    simp only [EVs, values_cons, Bool.and_eq_true] at h
+    have hab := ev_prim h.1
+    rw [prims_distinct, prims_distinct, prims_distinct_ev xs ys h.2, hab.1]
+    by_cases hb : eq_prim b = true
+    · rw [hab.2 (hab.1 ▸ hb), mem_value_ev hb xs ys h.2]
+    · simp [hb]
+
+theorem map_keys_ev : ∀ {xs ys : List MapEntry}, EM xs ys → EVs (map_keys xs) (map_keys ys)
+  | [], [], _ => by simp [map_keys, EVs]
+  | [], _ :: _, h => by simp [EM] at h
+  | ⟨_, _⟩ :: _, [], h => by simp [EM] at h
+  | ⟨k, x⟩ :: xs, ⟨l, y⟩ :: ys, h => by
+    simp only [EM, map_cons, Bool.and_eq_true] at h
+    simp only [map_keys, EVs, values_cons, Bool.and_eq_true]
+    exact ⟨h.1.1, map_keys_ev h.2⟩
+
 theorem bag_rel {n : Nat} (IH : ∀ v w, sizeOf v < n → EV v w → CVE O P gt v w) :
     ∀ xs ys : List BagEntry, sizeOf xs < n → EB xs ys →
       ∀ t, bag_check O P gt t xs = bag_check O P gt t ys
@@ -1351,7 +1397,9 @@ theorem ev_ve_k : ∀ n v w, sizeOf v < n → EV v w → CVE O P gt v w
       simp only [Value.SetV.sizeOf_spec] at hs
       have hr := vs_rel IH xs ys (by omega) hvs
       refine ⟨by simp only [value_type, he], vc_lift fun t hnr => ?_⟩
-      cases t <;> (try simp only [value_checks]) <;> (try simp only [hr.2.2]) <;> (try simp [base_value])
+      cases t <;> (try simp only [value_checks]) <;> (try simp only [hr.2.2, prims_distinct_ev xs ys hvs]) <;>
+        (try simp [base_value])
+      all_goals try (rw [he]; done)
       all_goals exact absurd rfl (hnr _ _ _)
     · intro t u xs ys he hvs hs
       simp only [Value.BagV.sizeOf_spec] at hs
@@ -1364,7 +1412,9 @@ theorem ev_ve_k : ∀ n v w, sizeOf v < n → EV v w → CVE O P gt v w
       have hr := map_rel IH xs ys (by omega) hvs
       have hde := IH d e (by omega) hd
       refine ⟨by simp only [value_type, hk, ht], vc_lift fun t hnr => ?_⟩
-      cases t <;> (try simp only [value_checks]) <;> (try simp only [hr, hde.2]) <;> (try simp [base_value])
+      cases t <;> (try simp only [value_checks]) <;>
+        (try simp only [hr, hde.2, prims_distinct_ev _ _ (map_keys_ev hvs)]) <;> (try simp [base_value])
+      all_goals try (rw [hk, ht]; done)
       all_goals exact absurd rfl (hnr _ _ _)
     · intro c tps vs ws hvs hs
       simp only [Value.ADTV.sizeOf_spec] at hs
