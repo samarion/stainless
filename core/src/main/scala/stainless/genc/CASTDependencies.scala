@@ -28,6 +28,9 @@ class CASTTraverser(using ctx: inox.Context) {
     case FixedArrayType(base, _) =>
       Seq(base)
 
+    case IncompleteArrayType(base) =>
+      Seq(base)
+
     case Struct(id, fields, _, _) =>
       id +: fields.map(_._1)
 
@@ -82,8 +85,8 @@ class CASTTraverser(using ctx: inox.Context) {
     case ArrayStatic(base, values) =>
       base +: values
 
-    case DeclArrayVLA(id, base, length, defaultExpr) =>
-      Seq(id, base, length, defaultExpr)
+    case DeclArrayVLA(id, base, length, index, defaultExpr) =>
+      Seq(id, base, length, index, defaultExpr)
 
     case StructInit(struct, values) =>
       struct +: values
@@ -130,7 +133,7 @@ class CASTTraverser(using ctx: inox.Context) {
     case Goto(_) =>
       Seq()
 
-    case Break =>
+    case Break | Continue =>
       Seq()
 
     case Return(value) =>

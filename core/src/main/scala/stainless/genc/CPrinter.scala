@@ -241,6 +241,7 @@ class CPrinter(
     case MemSet(pointer, value, size) => c"memset($pointer, $value, $size)"
     case SizeOf(tpe) => c"sizeof($tpe)"
 
+    case Pointer(IncompleteArrayType(base)) => c"$base (*)[]"
     case Pointer(base) => c"$base*"
 
     case Struct(id, _, _, _) => c"$id"
@@ -283,12 +284,11 @@ class CPrinter(
       c"{ ${nary(values, sep = ", ")} }"
 
     // The bound of a VLA must be positive, so an empty array gets a buffer of one (unused) element
-    case DeclArrayVLA(id, base, length, defaultExpr) =>
-      val i = FreshId("i")
+    case DeclArrayVLA(id, base, length, index, defaultExpr) =>
       c"""|$base $id[$length > 0 ? $length : 1];
-          |${Decl(i, Primitive(Int32Type), None)};
-          |for ($i = 0; $i < $length; ++$i) {
-          |    $id[$i] = $defaultExpr;
+          |${Decl(index, Primitive(Int32Type), None)};
+          |for ($index = 0; $index < $length; ++$index) {
+          |    $id[$index] = $defaultExpr;
           |}"""
 
     case StructInit(struct, values) =>
@@ -306,6 +306,8 @@ class CPrinter(
 
     case FieldAccess(objekt, fieldId) => c"$objekt.$fieldId"
 
+    // The subscript binds more tightly than the dereference.
+    case ArrayAccess(Deref(ptr), index) => c"(*$ptr)[$index]"
     case ArrayAccess(array, index) => c"$array[$index]"
 
     case Ref(e) => c"&$e"
@@ -354,6 +356,8 @@ class CPrinter(
 
     case Break => c"break"
 
+    case Continue => c"continue"
+
     case Return(Lit(UnitLit)) => c"return"
     case Return(value) => c"return $value"
     case Assert(expr) => c"assert($expr)"
@@ -394,6 +398,8 @@ class CPrinter(
       if (isConst) c"$ret (* const $id)($params)" else c"$ret (*$id)($params)"
     case TypeId(FixedArrayType(base, length), id, isConst) =>
       if (isConst) c"const $base $id[$length]" else c"$base $id[$length]"
+    case TypeId(Pointer(IncompleteArrayType(base)), id, isConst) =>
+      if (isConst) c"$base (* const $id)[]" else c"$base (*$id)[]"
     // For pointers (including strings, which are `char*`), the binding is constant, not the pointee
     case TypeId(typ @ (Pointer(_) | Primitive(StringType)), id, true) => c"$typ const $id"
     case TypeId(typ, id, true) => c"const $typ $id"
@@ -445,7 +451,7 @@ class CPrinter(
 
 
   /** Hardcoded list of required include files from C standard library **/
-  private lazy val includes_ = OrderedSet("assert.h", "stdbool.h", "stdint.h", "stddef.h", "string.h") map Include.apply
+  private lazy val includes_ = OrderedSet.from(CPrinter.requiredIncludes) map Include.apply
 
   private def buildIncludes(includes: Set[Include]): Seq[String] =
     (includes_ ++ includes).toSeq.sortBy(_.file).map(i => s"#include <${i.file}>") ++
@@ -502,6 +508,11 @@ class CPrinter(
 }
 
 object CPrinter {
+
+  /** The headers of the C standard library that every generated file includes. The generated C file also
+    * includes `limits.h`.
+    */
+  val requiredIncludes: Seq[String] = Seq("assert.h", "stdbool.h", "stdint.h", "stddef.h", "string.h")
 
   /** The signature of a manually defined function (`@cCode.function`): its `code` up to the last token
     * before the `{` that opens its body.

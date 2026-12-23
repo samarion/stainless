@@ -1,12 +1,40 @@
 import stainless.lang.*
 import stainless.annotation.*
+import stainless.collection.*
 
-// What remains accepted when a class overrides `equals`
+// What is accepted when a class overrides `equals` (see `extraction/invalid/EqualsOverride` for what is rejected).
+// Only a class that is not a case class can do so (see `extraction/invalid/EqualsOverrideCaseClass`)
 object EqualsOverrideOk:
-  case class Q(x: BigInt, y: BigInt):
+  class Q(val x: BigInt, val y: BigInt):
     override def equals(that: Any): Boolean = that match
-      case Q(x2, _) => x == x2
+      case q: Q => x == q.x
       case _ => false
+
+  // `==` calls `equals`, as the JVM does
+  def direct(q1: Q, q2: Q): Boolean = q1 == q2
+
+  def different(q1: Q, q2: Q): Boolean = q1 != q2
+
+  // The class can be mutable
+  class P(var x: BigInt, val y: BigInt):
+    override def equals(that: Any): Boolean = that match
+      case p: P => x == p.x
+      case _ => false
+
+  def plain(p1: P, p2: P): Boolean = p1 == p2
+
+  // A class inherits the `equals` of its ancestors
+  sealed trait Base:
+    override def equals(that: Any): Boolean = that.isInstanceOf[Base]
+
+  class Derived(val n: BigInt) extends Base
+
+  def inherited(d1: Derived, d2: Derived): Boolean = d1 == d2
+
+  def parent(b1: Base, b2: Base): Boolean = b1 == b2
+
+  // `LArray` overrides `equals` to compare the elements
+  def arrays(a1: LArray[BigInt], a2: LArray[BigInt]): Boolean = a1 == a2
 
   // Calling `equals` directly, and comparing the fields
   def callEquals(q1: Q, q2: Q): Boolean = q1.equals(q2)
@@ -27,13 +55,13 @@ object EqualsOverrideOk:
 
   def firstQ(q: Q): Q = first(q, q)
 
-  // A sibling and the parent of a class that overrides `equals` do not inherit it, so the sibling can be compared
-  sealed trait Animal
-  case class Dog(name: BigInt) extends Animal:
+  // A class that overrides `equals` can extend a `@noeq` class, whose descendants compare their fields
+  @noeq sealed trait Animal
+  class Dog(val name: BigInt) extends Animal:
     override def equals(that: Any): Boolean = that.isInstanceOf[Dog]
   case class Cat(name: BigInt) extends Animal
 
-  def cats(c1: Cat, c2: Cat): Boolean = c1 == c2
+  def cats(c1: Cat, c2: Cat): Boolean = c1.name == c2.name
 
   // An `equals` that does not take `Any` is an overload, not an override: `==` does not call it
   case class R(x: BigInt):

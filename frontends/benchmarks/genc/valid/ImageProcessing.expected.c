@@ -96,7 +96,7 @@ typedef enum {
 /* ---------------------- data type definitions ----- */
 
 typedef struct {
-  int8_t* data;
+  int8_t (*data)[];
   int32_t length;
 } array_int8;
 
@@ -346,17 +346,23 @@ typedef struct {
 
 /* ---------------------- function declarations ----- */
 
+static 
+bool FileInputStream_close(FILE* this, void* unused);
+static 
+bool FileInputStream_isOpen(FILE* this);
+static 
+FILE* FileInputStream_open(char* filename, void* unused);
+static 
+bool FileOutputStream_close(FILE* this);
+static 
+bool FileOutputStream_isOpen(FILE* this);
+static 
+FILE* FileOutputStream_open(char* filename);
 static void apply(Kernel* thiss, Image* src, Image* dest);
 static STAINLESS_FUNC_PURE int8_t apply_1(Kernel* thiss, array_int8 channel, int32_t width, int32_t height, int32_t index);
 static STAINLESS_FUNC_PURE int32_t at(Kernel* thiss, array_int8 channel, int32_t* width, int32_t* height, int32_t* index, int32_t col, int32_t row);
-static STAINLESS_FUNC_PURE int32_t buildInt(FileInputStream* fis, State* state, int8_t b1, int8_t b2, int8_t b3, int8_t b4);
-static STAINLESS_FUNC_PURE int32_t buildInt_1(FileInputStream* fis, State* state, int8_t b1, int8_t b2, int8_t b3, int8_t b4);
 static STAINLESS_FUNC_PURE void check(bool prop);
 static STAINLESS_FUNC_PURE int32_t clamp(int32_t x, int32_t down, int32_t up);
-static 
-bool close(FILE* this);
-static 
-bool close_1(FILE* this, void* unused);
 static STAINLESS_FUNC_PURE MaybeResult_Tuple_FileHeader_BitmapHeader combine_FileHeader_BitmapHeader(MaybeResult_FileHeader a, MaybeResult_BitmapHeader b);
 static STAINLESS_FUNC_PURE MaybeResult_Tuple_Tuple_int32_int32_int32 combine_Tuple_int32_int32_int32(MaybeResult_Tuple_int32_int32 a, MaybeResult_int32 b);
 static STAINLESS_FUNC_PURE MaybeResult_Tuple_Tuple_int32_int32_int32_int32 combine_Tuple_int32_int32_int32_int32(MaybeResult_Tuple_int32_int32_int32 a, MaybeResult_int32 b);
@@ -387,10 +393,6 @@ static STAINLESS_FUNC_PURE bool isDefined_Tuple_int32_int32_int32(MaybeResult_Tu
 static STAINLESS_FUNC_PURE bool isDefined_int32(MaybeResult_int32 thiss);
 static STAINLESS_FUNC_PURE bool isDefined_int8(Option_int8 thiss);
 static STAINLESS_FUNC_PURE bool isEmpty_int8(Option_int8 thiss);
-static 
-bool isOpen(FILE* this);
-static 
-bool isOpen_1(FILE* this);
 static STAINLESS_FUNC_PURE bool isSuccess(enum_Status thiss);
 static enum_Status loadImageData(FileInputStream fis, Image* image, State state);
 static void log(char* msg, int32_t x);
@@ -399,15 +401,13 @@ static void log_2(BitmapHeader h);
 static STAINLESS_FUNC_PURE int32_t max(int32_t x, int32_t y);
 static MaybeResult_BitmapHeader maybeReadBitmapHeader(FileInputStream fis, State state);
 static MaybeResult_int32 maybeReadDword(FileInputStream fis, State state);
+static STAINLESS_FUNC_PURE int32_t maybeReadDword_buildInt(FileInputStream* fis, State* state, int8_t b1, int8_t b2, int8_t b3, int8_t b4);
 static MaybeResult_FileHeader maybeReadFileHeader(FileInputStream fis, State state);
 static MaybeResult_int32 maybeReadLong(FileInputStream fis, State state);
+static STAINLESS_FUNC_PURE int32_t maybeReadLong_buildInt(FileInputStream* fis, State* state, int8_t b1, int8_t b2, int8_t b3, int8_t b4);
 static MaybeResult_int32 maybeReadWord(FileInputStream fis, State state);
 static STAINLESS_FUNC_PURE int32_t min(int32_t x, int32_t y);
 static void* newState(void);
-static 
-FILE* open(char* filename, void* unused);
-static 
-FILE* open_1(char* filename);
 static 
 void print(char* s);
 static 
@@ -436,20 +436,66 @@ static bool writeWord(FileOutputStream fos, int32_t word);
 
 /* ----------------------- function definitions ----- */
 
+
+bool FileInputStream_close(FILE* this, void* unused) {
+  if (this != NULL)
+    return fclose(this) == 0;
+  else
+    return true;
+}
+      
+
+
+bool FileInputStream_isOpen(FILE* this) {
+  return this != NULL;
+}
+      
+
+
+FILE* FileInputStream_open(char* filename, void* unused) {
+  FILE* this = fopen(filename, "r");
+  /* this == NULL on failure */
+  return this;
+}
+    
+
+
+bool FileOutputStream_close(FILE* this) {
+  if (this != NULL)
+    return fclose(this) == 0;
+  else
+    return true;
+}
+    
+
+
+bool FileOutputStream_isOpen(FILE* this) {
+  return this != NULL;
+}
+    
+
+
+FILE* FileOutputStream_open(char* filename) {
+  FILE* this = fopen(filename, "w");
+  /* this == NULL on failure */
+  return this;
+}
+    
+
 static void apply(Kernel* thiss, Image* src, Image* dest) {
     int32_t size = src->w * src->h;
     int32_t i = 0;
     while (i < size) {
         int32_t norm_1 = i;
-        int8_t norm_0 = apply_1(thiss, (array_int8) { .data = src->r, .length = 262144 }, src->w, src->h, i);
+        int8_t norm_0 = apply_1(thiss, (array_int8) { .data = &src->r, .length = 262144 }, src->w, src->h, i);
         int8_t norm_2 = norm_0;
         dest->r[norm_1] = norm_2;
         int32_t norm_4 = i;
-        int8_t norm_3 = apply_1(thiss, (array_int8) { .data = src->g, .length = 262144 }, src->w, src->h, i);
+        int8_t norm_3 = apply_1(thiss, (array_int8) { .data = &src->g, .length = 262144 }, src->w, src->h, i);
         int8_t norm_5 = norm_3;
         dest->g[norm_4] = norm_5;
         int32_t norm_7 = i;
-        int8_t norm_6 = apply_1(thiss, (array_int8) { .data = src->b, .length = 262144 }, src->w, src->h, i);
+        int8_t norm_6 = apply_1(thiss, (array_int8) { .data = &src->b, .length = 262144 }, src->w, src->h, i);
         int8_t norm_8 = norm_6;
         dest->b[norm_7] = norm_8;
         i = i + 1;
@@ -469,7 +515,7 @@ static STAINLESS_FUNC_PURE int8_t apply_1(Kernel* thiss, array_int8 channel, int
             int32_t kcol = p + mid;
             int32_t krow = q + mid;
             int32_t kidx = krow * thiss->size + kcol;
-            res = res + at(thiss, channel, &width, &height, &index, i + p, j + q) * ((int32_t)thiss->kernel.data[kidx]);
+            res = res + at(thiss, channel, &width, &height, &index, i + p, j + q) * ((int32_t)(*thiss->kernel.data)[kidx]);
             q = q + 1;
             check(inRange(q, -mid, mid + 1));
         }
@@ -483,20 +529,12 @@ static STAINLESS_FUNC_PURE int8_t apply_1(Kernel* thiss, array_int8 channel, int
 static STAINLESS_FUNC_PURE int32_t at(Kernel* thiss, array_int8 channel, int32_t* width, int32_t* height, int32_t* index, int32_t col, int32_t row) {
     int32_t c = fix(thiss, channel, width, height, index, col, *width);
     int32_t r = fix(thiss, channel, width, height, index, row, *height);
-    int8_t component = channel.data[r * (*width) + c];
+    int8_t component = (*channel.data)[r * (*width) + c];
     if (((int32_t)component) < 0) {
         return ((int32_t)component) + 256;
     } else {
         return (int32_t)component;
     }
-}
-
-static STAINLESS_FUNC_PURE int32_t buildInt(FileInputStream* fis, State* state, int8_t b1, int8_t b2, int8_t b3, int8_t b4) {
-    return ((((int32_t)(((uint32_t)((int32_t)b4)) << 24)) | ((int32_t)(((uint32_t)(((int32_t)b3) & 255)) << 16))) | ((int32_t)(((uint32_t)(((int32_t)b2) & 255)) << 8))) | (((int32_t)b1) & 255);
-}
-
-static STAINLESS_FUNC_PURE int32_t buildInt_1(FileInputStream* fis, State* state, int8_t b1, int8_t b2, int8_t b3, int8_t b4) {
-    return ((((int32_t)(((uint32_t)((int32_t)b4)) << 24)) | ((int32_t)(((uint32_t)(((int32_t)b3) & 255)) << 16))) | ((int32_t)(((uint32_t)(((int32_t)b2) & 255)) << 8))) | (((int32_t)b1) & 255);
 }
 
 static STAINLESS_FUNC_PURE void check(bool prop) {
@@ -506,24 +544,6 @@ static STAINLESS_FUNC_PURE void check(bool prop) {
 static STAINLESS_FUNC_PURE int32_t clamp(int32_t x, int32_t down, int32_t up) {
     return max(down, min(x, up));
 }
-
-
-bool close(FILE* this) {
-  if (this != NULL)
-    return fclose(this) == 0;
-  else
-    return true;
-}
-    
-
-
-bool close_1(FILE* this, void* unused) {
-  if (this != NULL)
-    return fclose(this) == 0;
-  else
-    return true;
-}
-      
 
 static STAINLESS_FUNC_PURE MaybeResult_Tuple_FileHeader_BitmapHeader combine_FileHeader_BitmapHeader(MaybeResult_FileHeader a, MaybeResult_BitmapHeader b) {
     if (isDefined_FileHeader(a)) {
@@ -726,18 +746,6 @@ static STAINLESS_FUNC_PURE bool isEmpty_int8(Option_int8 thiss) {
     }
 }
 
-
-bool isOpen(FILE* this) {
-  return this != NULL;
-}
-      
-
-
-bool isOpen_1(FILE* this) {
-  return this != NULL;
-}
-    
-
 static STAINLESS_FUNC_PURE bool isSuccess(enum_Status thiss) {
     return thiss == tag_Success;
 }
@@ -790,16 +798,16 @@ static void log_2(BitmapHeader h) {
 
 int32_t main(void) {
     State state = newState();
-    FileInputStream input = open("input.bmp", state);
-    FileOutputStream output = open_1("output.bmp");
+    FileInputStream input = FileInputStream_open("input.bmp", state);
+    FileOutputStream output = FileOutputStream_open("output.bmp");
     enum_Status status;
-    if (isOpen(input) && isOpen_1(output)) {
+    if (FileInputStream_isOpen(input) && FileOutputStream_isOpen(output)) {
         status = process(input, output, state);
     } else {
         status = tag_OpenError;
     }
-    close(output);
-    close_1(input, state);
+    FileOutputStream_close(output);
+    FileInputStream_close(input, state);
     return statusCode(status);
 }
 
@@ -843,7 +851,7 @@ static MaybeResult_int32 maybeReadDword(FileInputStream fis, State state) {
     Option_int8 byte4 = tryReadByte(fis, state);
     if (((isDefined_int8(byte1) && isDefined_int8(byte2)) && isDefined_int8(byte3)) && isDefined_int8(byte4)) {
         if (((int32_t)get_int8(byte4)) >= 0) {
-            int32_t dword = buildInt(&fis, &state, get_int8(byte1), get_int8(byte2), get_int8(byte3), get_int8(byte4));
+            int32_t dword = maybeReadDword_buildInt(&fis, &state, get_int8(byte1), get_int8(byte2), get_int8(byte3), get_int8(byte4));
             return (MaybeResult_int32) { .tag = tag_Result_int32, .value = (union_MaybeResult_int32) { .Result_int32_v = (Result_int32) { .result = dword } } };
         } else {
             return (MaybeResult_int32) { .tag = tag_Failure_int32, .value = (union_MaybeResult_int32) { .Failure_int32_v = (Failure_int32) { .status = tag_DomainError } } };
@@ -851,6 +859,10 @@ static MaybeResult_int32 maybeReadDword(FileInputStream fis, State state) {
     } else {
         return (MaybeResult_int32) { .tag = tag_Failure_int32, .value = (union_MaybeResult_int32) { .Failure_int32_v = (Failure_int32) { .status = tag_ReadError } } };
     }
+}
+
+static STAINLESS_FUNC_PURE int32_t maybeReadDword_buildInt(FileInputStream* fis, State* state, int8_t b1, int8_t b2, int8_t b3, int8_t b4) {
+    return ((((int32_t)(((uint32_t)((int32_t)b4)) << 24)) | ((int32_t)(((uint32_t)(((int32_t)b3) & 255)) << 16))) | ((int32_t)(((uint32_t)(((int32_t)b2) & 255)) << 8))) | (((int32_t)b1) & 255);
 }
 
 static MaybeResult_FileHeader maybeReadFileHeader(FileInputStream fis, State state) {
@@ -878,11 +890,15 @@ static MaybeResult_int32 maybeReadLong(FileInputStream fis, State state) {
     Option_int8 byte3 = tryReadByte(fis, state);
     Option_int8 byte4 = tryReadByte(fis, state);
     if (((isDefined_int8(byte1) && isDefined_int8(byte2)) && isDefined_int8(byte3)) && isDefined_int8(byte4)) {
-        int32_t long_1 = buildInt_1(&fis, &state, get_int8(byte1), get_int8(byte2), get_int8(byte3), get_int8(byte4));
+        int32_t long_1 = maybeReadLong_buildInt(&fis, &state, get_int8(byte1), get_int8(byte2), get_int8(byte3), get_int8(byte4));
         return (MaybeResult_int32) { .tag = tag_Result_int32, .value = (union_MaybeResult_int32) { .Result_int32_v = (Result_int32) { .result = long_1 } } };
     } else {
         return (MaybeResult_int32) { .tag = tag_Failure_int32, .value = (union_MaybeResult_int32) { .Failure_int32_v = (Failure_int32) { .status = tag_ReadError } } };
     }
+}
+
+static STAINLESS_FUNC_PURE int32_t maybeReadLong_buildInt(FileInputStream* fis, State* state, int8_t b1, int8_t b2, int8_t b3, int8_t b4) {
+    return ((((int32_t)(((uint32_t)((int32_t)b4)) << 24)) | ((int32_t)(((uint32_t)(((int32_t)b3) & 255)) << 16))) | ((int32_t)(((uint32_t)(((int32_t)b2) & 255)) << 8))) | (((int32_t)b1) & 255);
 }
 
 static MaybeResult_int32 maybeReadWord(FileInputStream fis, State state) {
@@ -906,22 +922,6 @@ static STAINLESS_FUNC_PURE int32_t min(int32_t x, int32_t y) {
 void* newState(void) {
   return NULL;
 }
-
-
-FILE* open(char* filename, void* unused) {
-  FILE* this = fopen(filename, "r");
-  /* this == NULL on failure */
-  return this;
-}
-    
-
-
-FILE* open_1(char* filename) {
-  FILE* this = fopen(filename, "w");
-  /* this == NULL on failure */
-  return this;
-}
-    
 
 
 void print(char* s) {
@@ -957,7 +957,7 @@ static void println_2(char* s) {
 
 static enum_Status process(FileInputStream fis, FileOutputStream fos, State state) {
     int8_t stainless_buffer_0[25] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
-    array_int8 norm_18 = (array_int8) { .data = stainless_buffer_0, .length = 25 };
+    array_int8 norm_18 = (array_int8) { .data = &stainless_buffer_0, .length = 25 };
     array_int8 norm_19 = norm_18;
     Kernel kernel = (Kernel) { .size = 5, .scale = 25, .kernel = norm_19 };
     MaybeResult_FileHeader fileHeaderRes = maybeReadFileHeader(fis, state);
@@ -1114,23 +1114,20 @@ static bool writeBytes(FileOutputStream fos, int8_t byte, int32_t count) {
     FileOutputStream fos_0 = fos;
     int8_t byte_0 = byte;
     int32_t count_0 = count;
-    label_0: ;
-        if (count_0 == 0) {
-            return true;
+    while (count_0 != 0) {
+        bool ok1 = write(fos_0, byte_0);
+        if (ok1) {
+            FileOutputStream fos_0_0 = fos_0;
+            int8_t byte_0_0 = byte_0;
+            int32_t count_0_0 = count_0 - 1;
+            fos_0 = fos_0_0;
+            byte_0 = byte_0_0;
+            count_0 = count_0_0;
         } else {
-            bool ok1 = write(fos_0, byte_0);
-            if (ok1) {
-                FileOutputStream fos_0_0 = fos_0;
-                int8_t byte_0_0 = byte_0;
-                int32_t count_0_0 = count_0 - 1;
-                fos_0 = fos_0_0;
-                byte_0 = byte_0_0;
-                count_0 = count_0_0;
-                goto label_0;
-            } else {
-                return false;
-            }
-        };
+            return false;
+        }
+    }
+    return true;
 }
 
 static bool writeDword(FileOutputStream fos, int32_t dword) {

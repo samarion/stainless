@@ -53,6 +53,8 @@ class VerificationSuite extends VerificationComponentTestSuite {
     Set(
       // Times out: Princess heuristics get lost on the recursive law proof
       "verification/valid/ListMonoidLaws",
+      "verification/valid/CustomEquality02", // Princess times out
+      "verification/valid/CustomEquality05", // Princess times out
       // Arrays
       "verification/valid/Exceptions4",
       // Strings
@@ -152,6 +154,8 @@ class VerificationSuite extends VerificationComponentTestSuite {
       "verification/valid/PartialKVTrace",
       "verification/valid/PositiveMap",
       "verification/valid/PropositionalLogic",
+      "verification/valid/QuotientCollections", // Maps
+      "verification/valid/QuotientConstructor", // Princess times out on an equality of two constructions
       "verification/valid/QuickSort",
       "verification/valid/QuickSortFilter",
       "verification/valid/RedBlackTree",
@@ -159,6 +163,7 @@ class VerificationSuite extends VerificationComponentTestSuite {
       "verification/valid/StableSorter",
       "verification/valid/TransitiveQuantification",
       "verification/valid/Trees1",
+      "verification/valid/TupleInCovOption", // Princess times out
       "verification/valid/ValueClasses",
       "verification/valid/FloatProperties",
       "verification/valid/FloatEquiv",

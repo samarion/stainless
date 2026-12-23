@@ -55,7 +55,7 @@ typedef struct {
 } Option_int32;
 
 typedef struct {
-  int32_t* data;
+  int32_t (*data)[];
   int32_t length;
 } array_int32;
 
@@ -88,10 +88,10 @@ typedef struct {
 
 /* ---------------------- function declarations ----- */
 
+static STAINLESS_FUNC_PURE int32_t GenericPairs_double(int32_t x);
 static STAINLESS_FUNC_PURE int32_t applyTwice(int32_t (*f)(int32_t), int32_t x);
 static STAINLESS_FUNC_PURE int32_t boolToInt(bool b);
 static STAINLESS_FUNC_PURE Tuple_int32_int32 divMod(int32_t a, int32_t b);
-static STAINLESS_FUNC_PURE int32_t double_1(int32_t x);
 static STAINLESS_FUNC_PURE bool equals_Pair_bool_int32(Pair_bool_int32 lhs, Pair_bool_int32 rhs);
 static STAINLESS_FUNC_PURE bool equals_Pair_int32_bool(Pair_int32_bool lhs, Pair_int32_bool rhs);
 static STAINLESS_FUNC_PURE Option_int32 findFirst(array_int32 a, bool (*p)(int32_t));
@@ -116,6 +116,16 @@ static STAINLESS_FUNC_PURE Tuple_int32_int32 toTuple_int32_int32(Pair_int32_int3
 
 /* ----------------------- function definitions ----- */
 
+static STAINLESS_FUNC_PURE int32_t GenericPairs_double(int32_t x) {
+    if (x > 2147483647 / 2) {
+        return 2147483647;
+    } else if (x < -2147483648 / 2) {
+        return -2147483648;
+    } else {
+        return x * 2;
+    }
+}
+
 static STAINLESS_FUNC_PURE int32_t applyTwice(int32_t (*f)(int32_t), int32_t x) {
     return f(f(x));
 }
@@ -132,16 +142,6 @@ static STAINLESS_FUNC_PURE Tuple_int32_int32 divMod(int32_t a, int32_t b) {
     return (Tuple_int32_int32) { ._1 = (a / b), ._2 = (a % b) };
 }
 
-static STAINLESS_FUNC_PURE int32_t double_1(int32_t x) {
-    if (x > 2147483647 / 2) {
-        return 2147483647;
-    } else if (x < -2147483648 / 2) {
-        return -2147483648;
-    } else {
-        return x * 2;
-    }
-}
-
 static STAINLESS_FUNC_PURE bool equals_Pair_bool_int32(Pair_bool_int32 lhs, Pair_bool_int32 rhs) {
     return lhs.first == rhs.first && lhs.second == rhs.second;
 }
@@ -154,7 +154,7 @@ static STAINLESS_FUNC_PURE Option_int32 findFirst(array_int32 a, bool (*p)(int32
     int32_t i = 0;
     Option_int32 res = (Option_int32) { .tag = tag_None_int32, .value = (union_Option_int32) { .None_int32_v = (None_int32) { .extra = 0 } } };
     while (isEmpty_int32(res) && i < a.length) {
-        if (p(a.data[i])) {
+        if (p((*a.data)[i])) {
             res = (Option_int32) { .tag = tag_Some_int32, .value = (union_Option_int32) { .Some_int32_v = (Some_int32) { .v = i } } };
         }
         i = i + 1;
@@ -213,19 +213,19 @@ void main(void) {
     Tuple_int32_int32 t = toTuple_int32_int32((Pair_int32_int32) { .first = q2, .second = r2 });
     println(t._1 * 10 + t._2);
     int32_t stainless_buffer_0[6] = { 5, -3, 9, 0, 12, 7 };
-    array_int32 a = (array_int32) { .data = stainless_buffer_0, .length = 6 };
+    array_int32 a = (array_int32) { .data = &stainless_buffer_0, .length = 6 };
     Tuple_int32_int32 tmp_2 = minMax(a);
     Tuple_int32_int32 _6_ = tmp_2;
     int32_t lo = _6_._1;
     int32_t hi = _6_._2;
     println(lo);
     println(hi);
-    println(applyTwice(double_1, 7));
+    println(applyTwice(GenericPairs_double, 7));
     println(applyTwice(inc, 7));
     println(optionToInt(findFirst(a, isEven)));
     println(optionToInt(findFirst(a, isNegative)));
     int32_t stainless_buffer_1[3] = { 1, 3, 5 };
-    array_int32 norm_0 = (array_int32) { .data = stainless_buffer_1, .length = 3 };
+    array_int32 norm_0 = (array_int32) { .data = &stainless_buffer_1, .length = 3 };
     array_int32 norm_1 = norm_0;
     bool (*norm_2)(int32_t) = isEven;
     Option_int32 norm_3 = findFirst(norm_1, norm_2);
@@ -234,15 +234,15 @@ void main(void) {
 }
 
 static STAINLESS_FUNC_PURE Tuple_int32_int32 minMax(array_int32 a) {
-    int32_t lo = a.data[0];
-    int32_t hi = a.data[0];
+    int32_t lo = (*a.data)[0];
+    int32_t hi = (*a.data)[0];
     int32_t i = 1;
     while (i < a.length) {
-        if (a.data[i] < lo) {
-            lo = a.data[i];
+        if ((*a.data)[i] < lo) {
+            lo = (*a.data)[i];
         }
-        if (a.data[i] > hi) {
-            hi = a.data[i];
+        if ((*a.data)[i] > hi) {
+            hi = (*a.data)[i];
         }
         i = i + 1;
     }
